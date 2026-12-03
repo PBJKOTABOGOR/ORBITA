@@ -38,7 +38,8 @@ const PBJWF = {
     CATEGORY_FIELDS: 'PBJ_KATEGORI_FIELD',
     NOTIFICATIONS: 'PBJ_NOTIFIKASI',
     NOTIFICATION_READS: 'PBJ_NOTIFIKASI_BACA',
-    INAPROC_BINDINGS: 'PBJ_INAPROC_BINDINGS'
+    INAPROC_BINDINGS: 'PBJ_INAPROC_BINDINGS',
+    REQUEST_READS: 'PBJ_PERMOHONAN_BACA'
   }
 };
 
@@ -63,7 +64,8 @@ const PBJ_HEADERS = {
   PBJ_KATEGORI_FIELD: ['category_id','kelompok','category_name','field_group','field_id','field_name','field_type','default_value','additional_info','urutan'],
   PBJ_NOTIFIKASI: ['notification_id','created_at','created_by','title','message','target_roles','request_id','active','attachment_name','attachment_url','attachment_file_id','attachments_json'],
   PBJ_NOTIFIKASI_BACA: ['user_id','read_ids_json','updated_at'],
-  PBJ_INAPROC_BINDINGS: ['transaction_key','request_id','kode_rup','opd','year','source_name','source_total','order_date','updated_by','updated_at','source_identifier','source_shipment_status','source_status','source_last_seen_at']
+  PBJ_INAPROC_BINDINGS: ['transaction_key','request_id','kode_rup','opd','year','source_name','source_total','order_date','updated_by','updated_at','source_identifier','source_shipment_status','source_status','source_last_seen_at'],
+  PBJ_PERMOHONAN_BACA: ['user_id','request_id','seen_version','seen_at']
 };
 
 const ROLES = ['ADMIN','PPK','KEPALA_UKPBJ','POKJA','PIMPINAN','PENGAWAS'];
@@ -130,6 +132,7 @@ function route_(action, payload, method) {
   if (action === 'listRequests') return {data:listRequests_(user, payload)};
   if (action === 'listPpkHistory') return {data:listPpkHistory_(user)};
   if (action === 'requestDetail') return {data:requestDetail_(user, payload.requestId)};
+  if (action === 'markRequestSeen') return {data:withWorkflowLock_(()=>markRequestSeen_(user,payload))};
   if (action === 'verifyRequestHps') return {data:verifyRequestHpsFresh2893_(user,payload)};
   if (action === 'inspectRequestHps') return {data:inspectRequestHps2893_(user,payload)};
   if (action === 'pokjaSkpReport') return {data:pokjaSkpReport_(user,payload)};
@@ -938,11 +941,12 @@ function bootstrap_(user, payload) {
     list=list.filter(r=>String(r.assigned_pokja_id||'')===pokjaId);
   }
   list.sort((a,b)=>new Date(b.updated_at||0)-new Date(a.updated_at||0));
+  const readState=safeRequestReadState_(user);
   const dashboard={user:publicUser_(user),counts:counts,total:packageReqs.length,pokja:listPokjaCapacity_(allReqs),updatedAt:new Date().toISOString()};
   // Bootstrap awal tetap dibatasi 500 untuk loading cepat. Pilihan "Semua"
   // meminta seluruh hasil secara eksplisit, tanpa batas 500 pada respons itu.
   const listLimit=payload&&payload.includeAll===true?list.length:500;
-  const result={user:publicUser_(user),dashboard:dashboard,requests:list.slice(0,listLimit).map(publicRequest_),updatedAt:dashboard.updatedAt,syncVersion:syncVersion_()};
+  const result={user:publicUser_(user),dashboard:dashboard,requests:list.slice(0,listLimit).map(r=>({...publicRequest_(r),attention:requestAttention_(r,readState)})),updatedAt:dashboard.updatedAt,syncVersion:syncVersion_()};
   // Tidak ada lagi snapshot SELESAI yang habis setelah 360 detik.
   // bootstrapFast membaca status final langsung dari data permohonan.
 
@@ -952,10 +956,89 @@ function bootstrap_(user, payload) {
 }
 
 
+// v29.02: bootstrap cepat memakai penetapan Admin yang tersimpan, bukan Report harian.
+// Snapshot tidak dianggap bukti transaksi selesai; status baru hanya PROSES_INAPROC.
+function requestWithSavedBindings_(req, snapshot){
+  if(!reportEligible_(req)||req.status===STATUS.SELESAI)return req;
+  const selected=(snapshot.bindingByRequest||{})[String(req.request_id||'')]||[];
+  if(!selected.length)return req;
+  const progress=inaprocProgress_(req,snapshot,false);
+  return {...req,status:STATUS.PROSES_INAPROC,inaproc_progress:progress,inaproc_version:progress.version};
+}
+// Per akun, satu cap waktu awal dan satu penanda terakhir per permohonan.
+// Pembaruan tidak bergantung pada localStorage, sehingga tetap konsisten antarperangkat.
+function requestReadSheet_(){
+  const db=ss_();return db.getSheetByName(PBJWF.SHEETS.REQUEST_READS)||ensureSheet_(db,PBJWF.SHEETS.REQUEST_READS,PBJ_HEADERS.PBJ_PERMOHONAN_BACA);
+}
+function requestReadCacheKey_(id){return 'orbita_req_read_v2902_'+hash_(String(id)).slice(0,28);}
+function requestReadState_(user){
+  const id=String(user.user_id||''),key=requestReadCacheKey_(id);
+  try{const cached=scriptCache_()?.get(key);if(cached){const result=JSON.parse(cached);if(result&&result.seen&&result.baseline)return result;}}catch(_){}
+  const sh=requestReadSheet_();
+  let entries=rows_(sh).filter(r=>String(r.user_id||'')===id);
+  let baseline=entries.find(r=>String(r.request_id||'')==='__MULAI__');
+  if(!baseline){
+    // Pertama kali fitur aktif, data lama tidak ditandai baru secara massal.
+    withWorkflowLock_(()=>{
+      const fresh=rows_(sh).filter(r=>String(r.user_id||'')===id);
+      if(!fresh.some(r=>String(r.request_id||'')==='__MULAI__'))appendObj_(sh,{user_id:id,request_id:'__MULAI__',seen_version:new Date(),seen_at:new Date()});
+    });
+    entries=rows_(sh).filter(r=>String(r.user_id||'')===id);
+    baseline=entries.find(r=>String(r.request_id||'')==='__MULAI__');
+  }
+  const seen=Object.create(null);
+  entries.forEach(r=>{if(r.request_id!=='__MULAI__')seen[String(r.request_id)]=Date.parse(r.seen_version||0)||0;});
+  const result={baseline:Date.parse(baseline?.seen_version||0)||Date.now(),seen};
+  try{scriptCache_()?.put(key,JSON.stringify(result),18);}catch(_){}
+  return result;
+}
+function safeRequestReadState_(user){
+  try{return requestReadState_(user);}catch(error){
+    if(typeof Logger!=='undefined')Logger.log('Penanda baca belum dapat dimuat: '+String(error));
+    return {baseline:Date.now(),seen:Object.create(null)};
+  }
+}
+function requestAttention_(r,read){
+  const id=String(r.request_id||''),updated=Date.parse(r.updated_at||r.created_at||0)||0;
+  const last=Object.prototype.hasOwnProperty.call(read.seen,id)?read.seen[id]:read.baseline;
+  if(!updated||updated<=last)return '';
+  const created=Date.parse(r.created_at||0)||0;
+  return !Object.prototype.hasOwnProperty.call(read.seen,id)&&created>read.baseline?'BARU':'UPDATE';
+}
+function markRequestSeen_(user,payload){
+  const id=String(payload.requestId||'').trim();
+  if(!id||id.length>120)throw new Error('Nomor permohonan tidak valid.');
+  const req=getRequestAuthorized_(user,id);
+  const actual=Date.parse(req.updated_at||req.created_at||0)||0;
+  const supplied=Date.parse(payload.seenVersion||0)||0;
+  // Jangan mencatat pembaruan yang terjadi setelah detail dibuka sebagai sudah dibaca.
+  const value=supplied&&supplied<=actual?supplied:actual;
+  if(!value)throw new Error('Waktu pembaruan tidak tersedia.');
+  const sh=requestReadSheet_(),uid=String(user.user_id||'');
+  const matches=rows_(sh).filter(r=>String(r.user_id||'')===uid&&String(r.request_id||'')===id);
+  const prior=matches[0],old=Date.parse(prior?.seen_version||0)||0;
+  if(value>old){
+    // Kunci gabungan user_id + request_id dicek, sehingga tidak menimpa pembaca lain.
+    const rows=sh.getDataRange().getValues(),header=rows[0].map(String),ui=header.indexOf('user_id'),ri=header.indexOf('request_id');
+    const position=rows.findIndex((row,i)=>i>0&&String(row[ui])===uid&&String(row[ri])===id);
+    if(position>0)updateRow_(sh,position+1,{seen_version:new Date(value),seen_at:new Date()});
+    else appendObj_(sh,{user_id:uid,request_id:id,seen_version:new Date(value),seen_at:new Date()});
+  }
+  try{scriptCache_()?.remove(requestReadCacheKey_(uid));}catch(_){}
+  return {requestId:id,seenVersion:new Date(value).toISOString()};
+}
+
 function bootstrapFast_(user,payload) {
   const raw=rows_(sheet_(PBJWF.SHEETS.REQUESTS));
   // Sudah terverifikasi? Status SELESAI permanen di baris asal, tanpa cache TTL.
-  const stored=raw;
+  const hasInaproc=raw.some(reportNeedsSync_);
+  let bindings=[];
+  if(hasInaproc)try{bindings=reportBindingRecords_();}catch(error){
+    // Pemetaan tidak tersedia: tampilkan data permohonan, bukan menggagalkan login.
+    if(typeof Logger!=='undefined')Logger.log('Bootstrap cepat: penetapan belum terbaca: '+String(error));
+  }
+  const savedSource={state:'unavailable',message:'Status terbaru menunggu sinkronisasi Report',bindingRecords:bindings,bindingByRequest:reportBindingIndex_(bindings),bindings:reportBindings_(bindings),index:{}};
+  const stored=hasInaproc?raw.map(r=>requestWithSavedBindings_(r,savedSource)):raw;
   let reqs=user.role==='KEPALA_UKPBJ'?stored.filter(r=>!['DRAFT','PERLU_KELENGKAPAN'].includes(String(r.status||''))):stored,packageSource=reqs;
   if(user.role==='PPK'){reqs=stored.filter(r=>String(r.ppk_user_id)===String(user.user_id));packageSource=reqs;}
   if(user.role==='POKJA'){const assigned=stored.filter(r=>String(r.assigned_pokja_id||'')===String(user.pokja_id||''));const linked=linkedAncestorsForPokja_(stored,assigned);const ids={};reqs=assigned.concat(linked).filter(r=>{const id=String(r.request_id||'');if(ids[id])return false;ids[id]=true;return true});packageSource=assigned;}
@@ -971,8 +1054,9 @@ function bootstrapFast_(user,payload) {
     list=list.filter(r=>String(r.assigned_pokja_id||'')===pokjaId);
   }
   list.sort((a,b)=>new Date(b.updated_at||0)-new Date(a.updated_at||0));
+  const readState=safeRequestReadState_(user);
   const pokja=user.role==='PPK'?[]:listPokjaCapacity_(stored),updatedAt=new Date().toISOString();
-  return {user:publicUser_(user),dashboard:{user:publicUser_(user),counts:counts,total:packageReqs.length,pokja:pokja,updatedAt:updatedAt},requests:list.slice(0,500).map(publicRequest_),updatedAt:updatedAt,syncVersion:'',fast:true};
+  return {user:publicUser_(user),dashboard:{user:publicUser_(user),counts:counts,total:packageReqs.length,pokja:pokja,updatedAt:updatedAt},requests:list.slice(0,500).map(r=>({...publicRequest_(r),attention:requestAttention_(r,readState)})),updatedAt:updatedAt,syncVersion:'',fast:true};
 }
 
 function productCategoryPublicRow_(r,includeCategory){
@@ -1442,6 +1526,8 @@ function adminAssignInaprocTransactions_(user,payload,reportSource){
     newly.push(trx.transaction_key);
   }
   let patch={updated_at:now};
+  // Setelah penetapan Admin berhasil, status berlangsung disimpan permanen di PBJ_PERMOHONAN.
+  if(selected.length&&req.status===STATUS.SIAP_INAPROC)patch.status=STATUS.PROSES_INAPROC;
   if(newAllocation!==null){
     patch={...patch,realisasi_admin:clearOverride?'':newAllocation,realisasi_admin_at:clearOverride?'':now,realisasi_admin_by:clearOverride?'':user.user_id,
       realisasi_admin_note:clearOverride?'':reason+' | Penyesuaian bersamaan dengan pemetaan transaksi'};
@@ -3570,6 +3656,17 @@ function appendObj_(sh,obj){
     ensureSheet_(target.getParent(),target.getName(),PBJ_HEADERS[target.getName()]);
     h=headers_(target);
   }
+  // v29.03: siapkan format angka HPS SEBELUM appendRow. Format tanggal
+  // dari baris lama tidak boleh diwariskan ke permohonan yang baru dibuat.
+  const isRequest=target.getName()===PBJWF.SHEETS.REQUESTS;
+  const hpsIndex=isRequest?h.indexOf('hps_alokasi'):-1;
+  if(hpsIndex>=0&&Object.prototype.hasOwnProperty.call(obj,'hps_alokasi')){
+    const hps=pbjHpsNumeric2903_(obj.hps_alokasi);
+    const nextRow=target.getLastRow()+1;
+    if(nextRow>target.getMaxRows())target.insertRowsAfter(target.getMaxRows(),nextRow-target.getMaxRows());
+    target.getRange(nextRow,hpsIndex+1).setNumberFormat('0');
+    obj={...obj,hps_alokasi:hps};
+  }
   target.appendRow(h.map(k=>obj[k]==null?'':obj[k]));
   invalidateShardTable_(target);
   if(target.getName()===PBJWF.SHEETS.REQUESTS&&target.getParent().getId()!==pbjRootDbId_()&&obj.request_id){
@@ -3581,16 +3678,116 @@ function appendObj_(sh,obj){
     }catch(error){Logger.log('Indeks permohonan perlu diperiksa: '+String(error));}
   }
 }
+// v29.03: HPS harus angka rupiah utuh. Sel tanggal tidak boleh diteruskan
+// sebagai HPS sewaktu permohonan diperbarui, termasuk pada shard rotasi.
+function pbjHpsNumeric2903_(value){
+  if(value instanceof Date)throw new Error('HPS tidak boleh berupa tanggal.');
+  const n=Number(value);
+  if(!Number.isSafeInteger(n)||n<=0)throw new Error('HPS wajib angka rupiah positif yang valid.');
+  return n;
+}
 function updateRow_(sh,row,patch){
   const dest=pbjResolveRow_(sh,row),target=dest.sheet;
   let h=headers_(target);
   if(isShardTable_(target.getName())&&Object.keys(patch).some(k=>PBJ_HEADERS[target.getName()].includes(k)&&!h.includes(k))){
     ensureSheet_(target.getParent(),target.getName(),PBJ_HEADERS[target.getName()]);h=headers_(target);
   }
+  if(target.getName()===PBJWF.SHEETS.REQUESTS){
+    // Patch per kolom: update status/reviu/upload tidak boleh membaca dan
+    // menuliskan ulang HPS atau 81 kolom lain yang sedang tidak diubah.
+    const changes=[];
+    Object.keys(patch).forEach(k=>{
+      const index=h.indexOf(k);
+      if(index<0)return; // sama dengan perilaku versi sebelumnya
+      const value=k==='hps_alokasi'?pbjHpsNumeric2903_(patch[k]):patch[k];
+      changes.push({index,value});
+    });
+    if(!changes.length)return;
+    changes.sort((a,b)=>a.index-b.index);
+    const idCol=h.indexOf('request_id');
+    if(idCol<0)throw new Error('Header request_id tidak tersedia. Pembaruan dibatalkan.');
+    // Cek referensi baris sebelum penulisan, termasuk pada database rotasi.
+    // Request ID tidak boleh berganti lewat fungsi pembaruan parsial.
+    const expected=Object.prototype.hasOwnProperty.call(patch,'request_id')?String(patch.request_id||''):'';
+    const currentId=String(target.getRange(dest.row,idCol+1).getDisplayValue()||'').trim();
+    if(!currentId||(expected&&expected!==currentId))throw new Error('Nomor permohonan pada baris berubah. Pembaruan dibatalkan.');
+    const hpsChange=changes.find(x=>h[x.index]==='hps_alokasi');
+    if(hpsChange)target.getRange(dest.row,hpsChange.index+1).setNumberFormat('0');
+    // Gabungkan hanya kolom yang bersebelahan; tidak ada getValues satu baris.
+    let group=[changes[0]];
+    const writeGroup=()=>target.getRange(dest.row,group[0].index+1,1,group.length).setValues([group.map(x=>x.value)]);
+    for(let i=1;i<changes.length;i++){
+      if(changes[i].index===group[group.length-1].index+1)group.push(changes[i]);
+      else{writeGroup();group=[changes[i]];}
+    }
+    writeGroup();
+    if(hpsChange){
+      SpreadsheetApp.flush();
+      const actual=target.getRange(dest.row,hpsChange.index+1).getValue();
+      if(typeof actual!=='number'||actual!==hpsChange.value)
+        throw new Error('Nilai HPS yang tersimpan tidak cocok. Periksa format kolom HPS.');
+    }
+    invalidateShardTable_(target);
+    return;
+  }
+  // Tabel lain tetap memakai mekanisme lama agar tidak memengaruhi modul lain.
   const vals=target.getRange(dest.row,1,1,h.length).getValues()[0];
   h.forEach((k,i)=>{if(Object.prototype.hasOwnProperty.call(patch,k))vals[i]=patch[k]});
   target.getRange(dest.row,1,1,h.length).setValues([vals]);invalidateShardTable_(target);
 }
+// v29.03: pemulihan SATU paket yang sudah terbukti rusak pada BX8.
+// Tidak otomatis dijalankan ketika login/refresh. Jalankan hanya sekali dari
+// editor Apps Script SETELAH backend baru di-deploy dan backup spreadsheet dibuat.
+// Nilai dipilih dari koreksi Admin terakhir yang tercatat pada PBJ_AUDIT_LOG,
+// bukan menebak dari pagu ataupun menyalin angka tanggal yang rusak.
+function pulihkanHpsLampuBulbV2903(){return withWorkflowLock_(()=>{
+  const id='P-68098206-01';
+  const root=sheet_(PBJWF.SHEETS.REQUESTS);
+  const hit=findRow_(root,'request_id',id);
+  if(!hit)throw new Error('Paket pemulihan tidak ditemukan: '+id);
+  const dest=pbjResolveRow_(root,hit.row),sh=dest.sheet,h=headers_(sh);
+  const idCol=h.indexOf('request_id'),hpsCol=h.indexOf('hps_alokasi');
+  if(idCol<0||hpsCol<0)throw new Error('Header ID/HPS tidak ditemukan.');
+  if(String(sh.getRange(dest.row,idCol+1).getDisplayValue()||'').trim()!==id)
+    throw new Error('Identitas baris berubah, pemulihan dibatalkan.');
+  const cell=sh.getRange(dest.row,hpsCol+1);
+  const oldValue=cell.getValue(),oldDisplay=cell.getDisplayValue(),oldFormat=cell.getNumberFormat();
+  const existing=hpsAngkaPositif2893_(oldValue);
+  const related=rows_(sheet_(PBJWF.SHEETS.AUDIT))
+    .filter(r=>String(r.request_id||'')===id&&String(r.action||'')==='ADMIN_EDIT_REQUEST_DATA');
+  const valid=[];
+  related.forEach(r=>{
+    let detail;try{detail=JSON.parse(String(r.detail_json||'{}'));}catch(_){return;}
+    const nominal=hpsAngkaPositif2893_(detail&&detail.after&&detail.after.hps_alokasi);
+    if(nominal===null)return;
+    valid.push({nominal,createdAt:String(r.created_at||''),auditId:String(r.audit_id||'')});
+  });
+  if(valid.length<2)throw new Error('Riwayat koreksi HPS belum cukup untuk pemulihan otomatis.');
+  const amounts=[...new Set(valid.map(r=>r.nominal))];
+  if(amounts.length!==1)throw new Error('Nilai koreksi Admin tidak konsisten; butuh pemeriksaan manual.');
+  const nominal=amounts[0];
+  if(existing!==null&&oldFormat&&!/[dmy]/i.test(oldFormat)){
+    if(existing!==nominal)throw new Error('HPS sekarang berbeda dari riwayat koreksi. Pemulihan otomatis dibatalkan.');
+    return {ok:true,diubah:false,requestId:id,hps:existing,keterangan:'HPS sudah benar, tidak ditimpa.'};
+  }
+  const pagu=Number(hit.obj.pagu);
+  if(!Number.isSafeInteger(pagu)||nominal>pagu)
+    throw new Error('HPS hasil audit melebihi pagu atau pagu tidak valid.');
+  const evidence={nilaiSebelumnya:hpsStr2893_(oldValue),tampilanSebelumnya:oldDisplay,
+    formatSebelumnya:oldFormat,nominalAudit:nominal,jumlahRiwayat:valid.length,
+    spreadsheetId:sh.getParent().getId(),baris:dest.row,kolom:hpsCol+1};
+  // Arsip sebelum koreksi disimpan sebelum melakukan perubahan data.
+  audit_({user_id:'PEMULIHAN_V2903',role:'SYSTEM'},'HPS_RECOVERY_BACKUP',id,evidence);
+  cell.setNumberFormat('0');cell.setValue(nominal);
+  SpreadsheetApp.flush();
+  const verified=cell.getValue();
+  if(typeof verified!=='number'||verified!==nominal)
+    throw new Error('Verifikasi nominal sesudah pemulihan gagal.');
+  updateRow_(root,hit.row,{updated_at:new Date()});
+  audit_({user_id:'PEMULIHAN_V2903',role:'SYSTEM'},'HPS_RECOVERED',id,{...evidence,nominalTersimpan:nominal});
+  return {ok:true,diubah:true,requestId:id,hps:nominal,sheet:sh.getName(),baris:dest.row};
+});}
+
 function adminDatabaseHealth_(user){
   requireRole_(user,['ADMIN']);
   const ids=[pbjRootDbId_()].concat(shardRegistryIds_());
