@@ -2052,3 +2052,14 @@ td small {
 .cost-group .actions { margin-top: 8px; }
 @media (max-width: 650px) { .cost-group .cost-line-fields { grid-template-columns: 1fr; } }
 @media print { .print-page .cost-print { table-layout: fixed; width: 100%; } .cost-print th:nth-child(1) { width: 7%; } .cost-print th:nth-child(2) { width: 45%; } .cost-print th:nth-child(3) { width: 23%; } .cost-print td { overflow-wrap: anywhere; } .cost-print tr { break-inside: avoid; } }
+
+/* Referensi tiket hanya dibuka jika diperlukan. */
+.flight-reference { margin: 12px 0; border: 1px solid #dce8ee; border-radius: 12px; background: #f7fafc; }
+.flight-reference > summary { display: flex; align-items: center; gap: 10px; padding: 12px 15px; cursor: pointer; font-weight: 700; color: #173c52; list-style: none; }
+.flight-reference > summary::-webkit-details-marker { display: none; }
+.flight-reference > summary::before { content: '›'; font-size: 19px; line-height: 1; transition: transform .12s ease; }
+.flight-reference[open] > summary::before { transform: rotate(90deg); }
+.flight-reference > summary small { font-weight: 400; }
+.flight-reference > summary .hint { margin-left: auto; font-weight: 400; }
+.flight-body { padding: 0 15px 12px; }
+#costEntryHint:empty { display: none; }

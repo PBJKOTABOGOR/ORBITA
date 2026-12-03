@@ -201,8 +201,12 @@
             let j;
             try { j = await res.json(); }
             catch (_) { throw Error('Web App SPPD belum memberikan respons yang sesuai. Periksa deployment dan izin akses Apps Script.'); }
-            if (!j.ok)
+            if (!j.ok) {
+                if (['recordCosts', 'reviseCosts'].includes(action) && j.error === 'Rincian biaya belum lengkap.') {
+                    throw Error('Apps Script SPPD masih versi lama. Perbarui Code.gs dan deploy versi terbaru, lalu coba lagi.');
+                }
                 throw Error(j.error || 'Permintaan belum berhasil.');
+            }
             if (token() !== initialToken)
                 throw Error('Sesi berganti.');
             return j.data;
@@ -815,17 +819,19 @@
         { label: 'Bensin', kind: 'road' },
         { label: 'Tol dan parkir', kind: 'road' },
         { label: 'Sewa kendaraan', kind: 'road' },
-        { label: 'Tiket pesawat', kind: 'flight' },
         { label: 'Penginapan', kind: 'lodging' }
     ];
-    function initialCosts(p, first) {
+    function initialCosts(p, first, flightSelected) {
         const saved = (p.costs || []).map(c => ({ ...c, kind: costKind(c) }));
-        if (!first) return saved;
-        // SPD baru belum punya rincian riil. Tampilkan lima isian standar Excel.
-        const defaults = standardCosts.map(c => saved.find(x => x.label === c.label && x.kind === c.kind) || { ...c, amount: 0, note: '' });
-        return defaults.concat(saved.filter(c => !standardCosts.some(x => x.label === c.label && x.kind === c.kind) && (c.amount > 0 || c.note)));
+        const existing = saved.filter(c => c.kind !== 'flight' || flightSelected || c.amount > 0);
+        if (!first) return existing;
+        const defaults = standardCosts.map(c => existing.find(x => x.label === c.label && x.kind === c.kind) || { ...c, amount: 0, note: '' });
+        if (flightSelected && !existing.some(c => c.kind === 'flight')) {
+            defaults.push({ label: 'Tiket pesawat', kind: 'flight', amount: 0, note: '' });
+        }
+        return defaults.concat(existing.filter(c => !standardCosts.some(x => x.label === c.label && x.kind === c.kind) && (c.kind === 'flight' && flightSelected || c.amount > 0 || c.note)));
     }
-    function costRows(i, costs) {
+    function costRows(i, costs, flightSelected) {
         let index = 0;
         const renderRow = c => {
             const j = index++, kind = costKind(c);
@@ -835,7 +841,7 @@
         const flight = costs.filter(c => costKind(c) === 'flight');
         const lodging = costs.filter(c => costKind(c) === 'lodging');
         const add = (label, kind) => btn(label, 'addCost', `data-i="${i}" data-kind="${kind}"`, 'ghost small');
-        return `<section class="cost-group"><div class="section-title"><h4>2. Transportasi</h4></div>${road.concat(flight).map(renderRow).join('')}<div class="actions">${add('+ Tambah rincian transportasi', 'road')}${flight.length ? '' : add('+ Tiket pesawat', 'flight')}</div></section>
+        return `<section class="cost-group"><div class="section-title"><h4>2. Transportasi</h4></div>${road.concat(flight).map(renderRow).join('')}<div class="actions">${add('+ Tambah rincian transportasi', 'road')}${flightSelected && !flight.length ? add('+ Tiket pesawat', 'flight') : ''}</div></section>
             <section class="cost-group"><div class="section-title"><h4>3. Penginapan</h4></div>${lodging.map(renderRow).join('')}${lodging.length ? '' : add('+ Penginapan', 'lodging')}</section>`;
     }
     function readCosts(i, x) {
@@ -845,15 +851,63 @@
         }));
     }
     function changeCostRows(i, removeIndex, kind = 'road') {
-        const costs = readCosts(i, formData('#adjustForm'));
+        const x = formData('#adjustForm'), costs = readCosts(i, x);
+        if (kind === 'flight' && removeIndex === undefined && !x.flightRateKey) return;
         if (removeIndex === undefined) {
             if (costs.length >= 50) return toast('Maksimal 50 rincian per peserta.', true);
             if (kind !== 'road' && costs.some(c => c.kind === kind)) return;
             costs.push({label: kind === 'flight' ? 'Tiket pesawat' : kind === 'lodging' ? 'Penginapan' : '', kind, amount:0,note:''});
         } else costs.splice(removeIndex,1);
-        $(`#costRows-${i}`).innerHTML = costRows(i,costs);
+        $(`#costRows-${i}`).innerHTML = costRows(i, costs, !!x.flightRateKey);
         updateCostPreview();
     }
+    // Perubahan referensi hanya memperbarui baris tiket, tanpa mengambil data dari server.
+    function changeFlightReference(el) {
+        const x = formData('#adjustForm');
+        const all = current.participants.map((_, i) => readCosts(i, x));
+        if (!el.value && all.some(costs => costs.some(c => c.kind === 'flight' && c.amount > 0))) {
+            el.value = el.dataset.previous || '';
+            toast('Hapus atau kosongkan nominal tiket pesawat dahulu sebelum melepas referensi.', true);
+            updateCostPreview();
+            return;
+        }
+        const selected = !!el.value;
+        el.dataset.previous = el.value;
+        all.forEach((costs, i) => {
+            if (!selected) costs = costs.filter(c => c.kind !== 'flight');
+            else if (!costs.some(c => c.kind === 'flight')) costs.push({ label: 'Tiket pesawat', kind: 'flight', amount: 0, note: '' });
+            $(`#costRows-${i}`).innerHTML = costRows(i, costs, selected);
+        });
+        updateCostPreview();
+    }
+
+    // Baris kosong tidak ikut dikirim. Biaya yang diisi tetap perlu nama dan keterangan.
+    function costsForSave(i, x) {
+        return readCosts(i, x).filter(c => c.amount !== 0 || c.note.trim());
+    }
+
+    function validateCostEntries(d, x) {
+        for (let i = 0; i < d.participants.length; i++) {
+            const costs = readCosts(i, x);
+            for (let j = 0; j < costs.length; j++) {
+                const c = costs[j], name = d.participants[i].name;
+                let message = '', fieldName = '';
+                if ((c.amount || c.note.trim()) && !c.label.trim()) {
+                    message = `${name}: isi nama rincian biaya.`;
+                    fieldName = `adjLabel-${i}-${j}`;
+                } else if (c.amount > 0 && !c.note.trim()) {
+                    message = `${name}: isi keterangan ${c.label}.`;
+                    fieldName = `adjNote-${i}-${j}`;
+                } else if (!Number.isSafeInteger(c.amount) || c.amount < 0 || c.amount > 1e12) {
+                    message = `${name}: periksa nominal ${c.label}.`;
+                    fieldName = `adj-${i}-${j}`;
+                }
+                if (message) return { message, fieldName };
+            }
+        }
+        return null;
+    }
+
     const roadPrefix = 'biaya transportasi dari kota bogor dengan kendaraan ke ';
     const flightPrefix = 'Satuan Biaya Tiket Pesawat Perjalanan Dinas Dalam Negeri PP';
     function eligibleRates(d) {
@@ -902,11 +956,12 @@
         const category = d.category || 'Luar Kota';
         const options = provs;
         const city = initialCity(d, province);
+        const flightKey = d.transportRates?.flight?.key || '';
         const rateFields = first ? `<div class="grid">${select('Provinsi tujuan', 'costProvince', options, province)}<div id="costCityField">${cityField(province, city)}</div>${select('Jenis perjalanan', 'costCategory', ['Luar Kota', 'Diklat'], category)}</div><div id="costRateHint" class="notice info"></div>${globalRole('ADMIN_SHS') ? btn('Periksa Standar biaya (SBU)', 'rates', '', 'ghost small') : ''}` : '';
         return top(first ? 'Buat kuitansi & rincian biaya' : 'Sesuaikan biaya riil', first ? 'SPD sudah terbit. Isi biaya perjalanan untuk setiap peserta.' : 'Nomor SPD dan tarif uang harian tetap. Catat alasan perubahan.', btn('Kembali', 'backDetail', '', 'ghost')) +
-            `<div class="panel" id="adjustForm"><h2>${e(d.destination)} · ${d.days} hari</h2>${rateFields}<div id="transportSummary" class="notice info"></div><div class="grid">${searchSelect('Referensi tiket pesawat (jika digunakan)', 'flightRateKey', flightOptions(d), d.transportRates?.flight?.key || '', 'Cari rute atau kelas tiket…')}</div><p id="flightSummary" class="hint"></p><p class="hint">Uang transport adalah saldo bersama satu kendaraan. Tambah, ubah atau hapus rincian sesuai kebutuhan. Tiket pesawat dan penginapan dicatat terpisah; uang harian otomatis dari SBU.</p>
-            ${d.participants.map((p, i) => `<div class="person"><div class="section-title"><h3>${e(p.name)} · SPD ${e(p.number)}</h3></div><div class="cost-daily"><span>1. Uang harian · ${d.days} hari (otomatis dari SBU)</span><b id="daily-${i}">${first ? 'Pilih tarif' : rup(p.daily)}</b></div><p class="transport-balance">Uang transport (sisa bersama): <b id="road-${i}">—</b></p><div id="costRows-${i}">${costRows(i,initialCosts(p,first))}</div><p id="costWarning-${i}" class="hint"></p><p>Subtotal: <b id="costSub-${i}">${rup(p.total)}</b></p></div>`).join('')}
-            ${first ? '' : field('Alasan perubahan', 'reason')}<div class="total"><span>Total biaya perjalanan</span><strong id="costTotal">${rup(d.total)}</strong></div><p id="costBudget" class="hint"></p>${btn(first ? 'Simpan biaya & siapkan kuitansi' : 'Simpan biaya riil', 'saveAdjustment')}</div>`;
+            `<div class="panel" id="adjustForm"><h2>${e(d.destination)} · ${d.days} hari</h2>${rateFields}<div id="transportSummary" class="notice info"></div><details class="flight-reference" id="flightReference"><summary><span>Referensi tiket pesawat <small>(opsional)</small></span><span id="flightState" class="hint"></span></summary><div class="flight-body"><div class="grid">${searchSelect('Rute dan kelas tiket pesawat', 'flightRateKey', flightOptions(d), flightKey, 'Cari rute atau kelas tiket…')}</div><p id="flightSummary" class="hint"></p></div></details><p class="hint">Uang transport adalah saldo bersama satu kendaraan. Tambah, ubah atau hapus rincian sesuai kebutuhan. Tiket pesawat dan penginapan dicatat terpisah; uang harian otomatis dari SBU.</p>
+            ${d.participants.map((p, i) => `<div class="person"><div class="section-title"><h3>${e(p.name)} · SPD ${e(p.number)}</h3></div><div class="cost-daily"><span>1. Uang harian · ${d.days} hari (otomatis dari SBU)</span><b id="daily-${i}">${first ? 'Pilih tarif' : rup(p.daily)}</b></div><p class="transport-balance">Uang transport (sisa bersama): <b id="road-${i}">—</b></p><div id="costRows-${i}">${costRows(i, initialCosts(p, first, !!flightKey), !!flightKey)}</div><p id="costWarning-${i}" class="hint"></p><p>Subtotal: <b id="costSub-${i}">${rup(p.total)}</b></p></div>`).join('')}
+            ${first ? '' : field('Alasan perubahan', 'reason')}<div class="total"><span>Total biaya perjalanan</span><strong id="costTotal">${rup(d.total)}</strong></div><p id="costBudget" class="hint"></p><div id="costBudgetAction" class="actions" hidden>${has('ADMIN_OPD') ? btn('Atur pemakaian awal', 'openingBudget', `data-id="${e(d.budgetKey)}"`, 'ghost small') : ''}</div><p id="costEntryHint" class="hint" role="status"></p>${btn(first ? 'Simpan biaya & siapkan kuitansi' : 'Simpan biaya riil', 'saveAdjustment')}</div>`;
     }
 
     function updateCostPreview() {
@@ -921,6 +976,7 @@
         const box = $('#transportSummary');
         box.textContent = limits.ref ? `Uang transport per kendaraan: ${rup(limits.ref.amount)} · Terpakai: ${rup(limits.used)} · ${limits.roadBad ? 'Melebihi batas: '+rup(limits.used-limits.ref.amount) : 'Sisa uang transport: '+rup(limits.ref.amount-limits.used)}` : 'Batas transportasi kendaraan belum ditemukan untuk tujuan ini. Biaya kendaraan tidak dapat disimpan tanpa tarif yang sesuai.';
         box.classList.toggle('budget-alert',limits.roadBad);
+        $('#flightState').textContent = x.flightRateKey ? 'Referensi dipilih' : 'Tidak digunakan';
         $('#flightSummary').textContent = limits.flight === null ? 'Pilih rute dan kelas hanya jika menggunakan tiket pesawat.' : 'Batas tiket pesawat: ' + rup(limits.flight) + ' per orang/PP. Tidak mengurangi batas kendaraan.';
         let total = 0;
         d.participants.forEach((p, i) => {
@@ -942,12 +998,21 @@
         $('#costTotal').classList.toggle('money-over',limits.bad);
         const b = budgetRows().find(b => b.key === d.budgetKey);
         const before = b ? b.remaining + (first ? 0 : Number(d.total || 0)) : 0;
-        $('#costBudget').textContent = b?.confirmed && !boot.budget?.unmatched ? `Sisa sebelum biaya ini: ${rup(before)}${first && !rt ? '' : ' · Sisa setelah biaya disimpan: ' + rup(before - total)}` : 'Pemakaian awal atau rekening belum dipastikan admin.';
+        const budgetMessage = !b ? 'Rekening SPD tidak ditemukan di KODE_REK. Periksa rekening sebelum menyimpan.'
+            : boot.budget?.unmatched ? 'Ada SPD lama yang belum terhubung ke rekening. Hubungi admin.'
+            : !b.confirmed ? 'Pemakaian awal rekening belum dikonfirmasi. Atur nominal pemakaian awal terlebih dahulu, termasuk jika nol.' : '';
+        $('#costBudget').textContent = budgetMessage || `Sisa sebelum biaya ini: ${rup(before)}${first && !rt ? '' : ' · Sisa setelah biaya disimpan: ' + rup(before - total)}`;
+        const budgetAction = $('#costBudgetAction');
+        budgetAction.hidden = !(b && !b.confirmed && has('ADMIN_OPD'));
+        budgetAction.style.display = budgetAction.hidden ? 'none' : '';
+        const invalid = validateCostEntries(d, x);
+        $('#costEntryHint').textContent = invalid?.message || '';
+        $('#costEntryHint').classList.toggle('money-over', !!invalid);
         const overBudget = !!b?.confirmed && (!first || !!rt) && total > before;
-        $('#costBudget').classList.toggle('budget-alert', overBudget);
+        $('#costBudget').classList.toggle('budget-alert', overBudget || !!budgetMessage);
         $('#costTotal').classList.toggle('money-over',limits.bad || overBudget);
         const save = $('#adjustForm [data-act="saveAdjustment"]');
-        if (save) save.disabled = limits.bad || overBudget || (first && !rt);
+        if (save) save.disabled = limits.bad || overBudget || !!budgetMessage || (first && !rt);
     }
 
     function detail() {
@@ -1070,7 +1135,11 @@
         nav();
         main.innerHTML = view === 'home' ? home() : ['list', 'check'].includes(view) ? list() : view === 'new' ? form() : view === 'detail' ? detail() : view === 'adjust' ? adjustment() : view === 'master' ? master() : view === 'rates' ? rates() : view === 'addRate' ? addRateForm() : view === 'access' ? access() : view === 'budget' ? budgetPage() : view === 'register' ? register() : home();
         if (view === 'new' && $('#people')) people();
-        if (view === 'adjust') updateCostPreview();
+        if (view === 'adjust') {
+            const flight = $('#f-flightRateKey');
+            flight.dataset.previous = flight.value;
+            updateCostPreview();
+        }
         document.body.classList.remove('menu');
     }
 
@@ -1283,6 +1352,7 @@
             return;
         }
         if (view === 'adjust' && ['costProvince', 'costCity', 'costCategory', 'flightRateKey'].includes(el.name)) {
+            if (el.name === 'flightRateKey') { changeFlightReference(el); return; }
             if (el.name === 'costProvince') $('#costCityField').innerHTML = cityField(el.value, initialCity(current, el.value));
             updateCostPreview();
             return;
@@ -1490,7 +1560,12 @@
                 const note = await ask('Keterangan / tanggal posisi pemakaian:', item.openingNote || '');
                 if (!note?.trim() || !await confirmAction('Simpan pemakaian awal? Jangan hitung ulang SPD yang sudah tercatat di aplikasi.')) return;
                 await api('openingBudget', { key: id, amount: Number(amount), note, confirm: true });
-                await refreshBoot();
+                if (view === 'adjust') {
+                    // Jangan render ulang formulir biaya yang sedang diisi.
+                    boot = await api('boot');
+                    pruneDetails();
+                    updateCostPreview();
+                } else await refreshBoot();
                 notify();
                 toast('Pemakaian awal disimpan.');
                 return;
@@ -1507,6 +1582,11 @@
                     if (!result.rate) throw Error(result.message);
                 }
                 if (transportPreview(current,x).bad) throw Error('Periksa batas transportasi atau referensi tiket pesawat.');
+                const invalid = validateCostEntries(current, x);
+                if (invalid) {
+                    document.getElementById('f-' + invalid.fieldName)?.focus();
+                    throw Error(invalid.message);
+                }
                 await api(first ? 'recordCosts' : 'reviseCosts', {
                     flightRateKey: x.flightRateKey,
                     province: x.costProvince,
@@ -1517,7 +1597,7 @@
                     note: x.reason,
                     participants: current.participants.map((p, i) => ({
                         employeeId: p.employeeId,
-                        costs: readCosts(i,x).filter(c=>c.label.trim() || c.amount || c.note.trim())
+                        costs: costsForSave(i, x)
                     }))
                 });
                 await loadDetail(current.id, true);
