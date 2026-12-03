@@ -881,7 +881,7 @@
         updateCostPreview();
     }
 
-    // Baris kosong tidak ikut dikirim. Biaya yang diisi tetap perlu nama dan keterangan.
+    // Baris kosong tidak ikut dikirim. Nama rincian tetap wajib jika nominal atau keterangan diisi.
     function costsForSave(i, x) {
         return readCosts(i, x).filter(c => c.amount !== 0 || c.note.trim());
     }
@@ -895,9 +895,6 @@
                 if ((c.amount || c.note.trim()) && !c.label.trim()) {
                     message = `${name}: isi nama rincian biaya.`;
                     fieldName = `adjLabel-${i}-${j}`;
-                } else if (c.amount > 0 && !c.note.trim()) {
-                    message = `${name}: isi keterangan ${c.label}.`;
-                    fieldName = `adjNote-${i}-${j}`;
                 } else if (!Number.isSafeInteger(c.amount) || c.amount < 0 || c.amount > 1e12) {
                     message = `${name}: periksa nominal ${c.label}.`;
                     fieldName = `adj-${i}-${j}`;
