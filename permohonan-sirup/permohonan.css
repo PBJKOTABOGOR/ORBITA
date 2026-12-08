@@ -143,3 +143,32 @@
 .history-field{background:#f3f7fc;border:1px solid #e1e9f3;border-radius:8px;padding:10px 12px;overflow-wrap:anywhere;font-size:12px}
 .history-field span,.history-field b{display:block}.history-field span{color:#6b819b;margin-bottom:4px}.history-field b{color:#29486b}
 @media(max-width:700px){.bulk-item{align-items:flex-start;flex-direction:column}.history-fields{grid-template-columns:1fr}}
+
+
+/* v29.35 — Sidebar Permohonan SiRUP, selaras dengan ruang kerja ORBITA. */
+.psr-shell{width:min(1650px,calc(100% - 36px));margin:0 auto;display:grid;grid-template-columns:226px minmax(0,1fr);gap:18px;align-items:start;transition:grid-template-columns .18s ease}
+.psr-shell>main.container{width:100%;max-width:none;min-width:0;margin:0}
+.psr-sidebar{position:sticky;top:18px;margin-top:27px;max-height:calc(100vh - 36px);overflow-y:auto;min-width:0;background:#fff;border:1px solid #e0e9f4;border-radius:15px;padding:13px 10px;box-shadow:0 5px 20px rgba(20,57,103,.035)}
+.psr-sidebar-head{padding:10px 11px 13px;font-size:10px;letter-spacing:.11em;font-weight:800;color:#7a8da3;border-bottom:1px solid #e8eef5;margin-bottom:10px;white-space:nowrap}
+.psr-sidebar-nav{display:grid;gap:5px}
+.psr-side-btn,.psr-sidebar-return{display:flex;align-items:center;gap:10px;width:100%;min-height:45px;background:transparent;border:1px solid transparent;border-radius:10px;text-align:left;padding:9px 10px;font-size:12px;font-weight:700;color:#526c89;white-space:nowrap}
+.psr-side-btn:hover,.psr-sidebar-return:hover{background:#f1f7ff;color:#175b9d}
+.psr-side-btn.active{background:#eaf3ff;border-color:#cfe2f8;color:#145ca8}
+.psr-sidebar-icon{flex:0 0 29px;width:29px;height:29px;border-radius:9px;display:grid;place-items:center;background:#edf3fb;color:#507ba7;font-weight:800;font-size:11px}
+.psr-side-btn.active .psr-sidebar-icon{background:#cfe3fa;color:#145ba6}
+.psr-sidebar-label{overflow:hidden;text-overflow:ellipsis}
+.psr-sidebar-return{margin-top:11px;padding-top:12px;border-top:1px solid #e8eef5;border-radius:0}
+.psr-sidebar [hidden]{display:none!important}
+.psr-menu-toggle{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 11px;border:1px solid #d2e2f3;background:#f6faff;border-radius:9px;color:#245e98;font-size:12px;font-weight:700;white-space:nowrap;min-height:36px}
+.psr-menu-toggle:hover{background:#e9f3ff;border-color:#a8c8ee}
+.psr-toggle-symbol{font-size:14px;line-height:1}
+.psr-sidebar-backdrop[hidden]{display:none!important}
+body.psr-sidebar-collapsed .psr-shell{grid-template-columns:67px minmax(0,1fr)}
+body.psr-sidebar-collapsed .psr-sidebar{padding:12px 7px}
+body.psr-sidebar-collapsed .psr-sidebar-head{font-size:0;min-height:31px;padding:8px 0}
+body.psr-sidebar-collapsed .psr-side-btn,body.psr-sidebar-collapsed .psr-sidebar-return{justify-content:center;padding:9px 5px}
+body.psr-sidebar-collapsed .psr-sidebar-label{display:none}
+@media(max-width:1050px){.psr-shell{width:calc(100% - 28px);grid-template-columns:198px minmax(0,1fr);gap:12px}.psr-sidebar{padding:11px 8px}.top-actions{gap:8px}}
+@media(max-width:860px){.psr-shell,body.psr-sidebar-collapsed .psr-shell{display:block;width:calc(100% - 28px)}.psr-sidebar{position:fixed;z-index:95;top:0;left:0;margin:0;border-radius:0 18px 18px 0;height:100dvh;max-height:100dvh;width:min(285px,83vw);padding:17px 12px!important;transform:translateX(-102%);visibility:hidden;box-shadow:0 25px 65px rgba(12,36,71,.19);transition:transform .18s ease,visibility .18s ease}.psr-sidebar-head{font-size:10px!important;padding:10px 11px 13px!important}.psr-side-btn,.psr-sidebar-return{justify-content:flex-start!important;padding:9px 10px!important}.psr-sidebar-label{display:block!important}.psr-sidebar-backdrop{position:fixed;z-index:90;inset:0;background:rgba(17,38,66,.42)}body.psr-mobile-menu-open .psr-sidebar{transform:translateX(0);visibility:visible}body.psr-mobile-menu-open{overflow:hidden}.top-actions #currentUser{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+@media(max-width:580px){.psr-menu-toggle{min-width:37px;padding:8px}.psr-menu-toggle #psrMenuLabel{display:none}.top-actions{gap:6px}.top-actions .role-tag{display:none!important}.psr-shell{width:calc(100% - 20px)}.app-top .container{width:calc(100% - 20px)}.top-actions #currentUser{max-width:80px}}
+@media(prefers-reduced-motion:reduce){.psr-shell,.psr-sidebar{transition:none}}

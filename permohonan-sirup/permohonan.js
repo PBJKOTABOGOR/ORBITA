@@ -1,4 +1,4 @@
-/* ORBITA PBJ — Permohonan SiRUP v29.34. Seluruh data tetap divalidasi di Apps Script. */
+/* ORBITA PBJ — Permohonan SiRUP v29.35. Seluruh data tetap divalidasi di Apps Script. */
 (()=>{'use strict';
 const $=id=>document.getElementById(id),$$=s=>Array.from(document.querySelectorAll(s));
 const API=window.TRAXPBJ_SELECTION_CONFIG?.apiUrl||'',TOKEN='traxpbj_selection_token';
@@ -71,7 +71,8 @@ async function finishProgress(){
 }
 async function api(action,p={},timeout=45000){const token=sessionStorage.getItem(TOKEN);if(!token)throw Error('Sesi login belum tersedia. Masuk lewat ORBITA terlebih dahulu.');if(!API)throw Error('Alamat layanan ORBITA tidak ditemukan.');const ctrl=new AbortController(),clock=setTimeout(()=>ctrl.abort(),timeout);
  try{const res=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,token,...p}),cache:'no-store',signal:ctrl.signal});const json=await res.json();if(!json.ok)throw Error(json.error||'Permintaan gagal diproses.');if(sessionStorage.getItem(TOKEN)!==token)throw Error('Sesi akun telah berubah.');return json.data;}catch(e){if(e.name==='AbortError')throw Error('Layanan terlalu lama merespons. Coba ulang.');throw e;}finally{clearTimeout(clock);}}
-function tab(key){state.tab=key;$$('.tabs button[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===key));$$('.tab-panel').forEach(p=>p.hidden=p.id!=='tab-'+key);if(key==='riwayat')renderHistory()}
+function tab(key){if(key==='admin'&&!state.admin)return;state.tab=key;
+ $$('[data-psr-sidebar-tab]').forEach(b=>{const active=b.dataset.psrSidebarTab===key;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});$$('.tabs button[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===key));$$('.tab-panel').forEach(p=>p.hidden=p.id!=='tab-'+key);if(key==='riwayat')renderHistory()}
 function sums(t){if(!t){for(const id of ['totalPenyedia','totalSwakelola','totalSemua'])$(id).textContent='—';for(const id of ['numPenyedia','numSwakelola','numSemua'])$(id).textContent='Pilih satuan kerja';return;}
  $('totalPenyedia').textContent=money(t.penyedia);$('totalSwakelola').textContent=money(t.swakelola);$('totalSemua').textContent=money(t.penyedia+t.swakelola);$('numPenyedia').textContent=Number(t.jumlahPenyedia).toLocaleString('id-ID')+' paket';$('numSwakelola').textContent=Number(t.jumlahSwakelola).toLocaleString('id-ID')+' paket';$('numSemua').textContent=(Number(t.jumlahPenyedia)+Number(t.jumlahSwakelola)).toLocaleString('id-ID')+' RUP yang terbaca';}
 function resetEditor(clearChoice=true){state.source=null;state.chosenCode='';state.packages=[];state.singleJobs=[];if(!state.restoring&&!state.items.length&&state.editingIndex<0)state.draftId='';state.rupLoadId++;$('editPanel').hidden=true;$('letterPanel').hidden=!state.items.length&&!state.letterUpload;if(clearChoice)$('rupChoice').value='';}
@@ -109,7 +110,7 @@ async function init(keepOffice=true){
   resetEditor();
   $('currentUser').textContent=(data.user.nama||'Pengguna')+' · '+data.user.role;
   $('roleLabel').hidden=false;$('roleLabel').textContent=state.admin?'ADMIN':'PPK / OPD';
-  $('adminNav').hidden=!state.admin;$('tab-admin').hidden=state.tab!=='admin'||!state.admin;
+  $('adminNav').hidden=!state.admin;$('psrAdminLink').hidden=!state.admin;if(state.tab==='admin'&&!state.admin)tab('ajukan');$('tab-admin').hidden=state.tab!=='admin'||!state.admin;
   $('officePanel').hidden=!state.admin;
   if(state.admin){const selected=state.office;$('officeChoice').innerHTML='<option value="">Pilih satuan kerja</option>'+(data.units||[]).map(x=>'<option value="'+safe(x)+'"'+(x===selected?' selected':'')+'>'+safe(x)+'</option>').join('');}
   sums(state.rupTotals);$('totalRequest').textContent=state.allRecords.length.toLocaleString('id-ID');
@@ -491,7 +492,28 @@ async function performStep(r,step,catatan,itemIndex,rejectedParts=[],decisions=n
   msg('Permohonan '+result.id+' diperbarui: '+statusName(result.status)+'.','success');tab('riwayat');await showDetail(result.id,result);
  }catch(e){msg(e.message,'error');}finally{busy(false)}
 }
+function setupSidebar(){
+ const toggle=$('psrSidebarToggle'),side=$('psrSidebar'),backdrop=$('psrSidebarBackdrop');
+ const mobile=()=>window.matchMedia('(max-width: 860px)').matches;
+ let collapsed=false;try{collapsed=localStorage.getItem('orbita_psr_sidebar_collapsed_v2935')==='1';}catch(_){}
+ function sync(){const isMobile=mobile(),open=isMobile?document.body.classList.contains('psr-mobile-menu-open'):!document.body.classList.contains('psr-sidebar-collapsed');
+  toggle.setAttribute('aria-expanded',String(open));$('psrMenuLabel').textContent=open?'Sembunyikan menu':'Tampilkan menu';
+  backdrop.hidden=!isMobile||!open;side.inert=isMobile&&!open;
+ }
+ function setOpen(open){if(mobile()){document.body.classList.toggle('psr-mobile-menu-open',open);}else{
+   document.body.classList.toggle('psr-sidebar-collapsed',!open);
+   try{localStorage.setItem('orbita_psr_sidebar_collapsed_v2935',open?'0':'1');}catch(_){}
+  }sync();}
+ document.body.classList.toggle('psr-sidebar-collapsed',collapsed);
+ toggle.addEventListener('click',()=>{const open=mobile()?document.body.classList.contains('psr-mobile-menu-open'):!document.body.classList.contains('psr-sidebar-collapsed');setOpen(!open);});
+ backdrop.addEventListener('click',()=>setOpen(false));
+ $$('[data-psr-sidebar-tab]').forEach(btn=>btn.addEventListener('click',()=>{if(btn.hidden)return;tab(btn.dataset.psrSidebarTab);if(mobile())setOpen(false);}));
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mobile()&&document.body.classList.contains('psr-mobile-menu-open')){setOpen(false);toggle.focus();}});
+ window.addEventListener('resize',()=>{document.body.classList.remove('psr-mobile-menu-open');sync();},{passive:true});
+ sync();
+}
 function wire(){
+ setupSidebar();
  $$('.tabs button[data-tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
  $('officeChoice').addEventListener('change',async e=>{clearLetterUpload(true);state.budget=null;state.budgetOffice='';state.budgetPending=null;state.budgetPendingOffice='';state.searchCache.clear();state.items=[];state.editingIndex=-1;state.office=e.target.value;state.hierarchyOffice='';state.structure={program:'',kegiatan:'',sub_kegiatan:''};renderBatch();busy(true,'Membuka satuan kerja…','Menyiapkan data OPD.');try{await init();}catch(err){msg(err.message,'error')}finally{busy(false)}});
  $$('#modeChooser [data-mode]').forEach(b=>b.addEventListener('click',()=>selectMode(b.dataset.mode).catch(e=>msg(e.message,'error'))));

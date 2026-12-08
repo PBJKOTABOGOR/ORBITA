@@ -1,7 +1,17 @@
 <!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f6f8fc"><title>Permohonan SiRUP | ORBITA PBJ</title><link rel="icon" href="../assets/img/favicon.png"><link rel="stylesheet" href="permohonan.css?v=29.34"></head>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f6f8fc"><title>Permohonan SiRUP | ORBITA PBJ</title><link rel="icon" href="../assets/img/favicon.png"><link rel="stylesheet" href="permohonan.css?v=29.35"></head>
 <body>
-<header class="app-top"><div class="container top-inner"><a class="brand" href="../profil-pbj/"><span class="logo-mark">◉</span><span><b>ORBITA PBJ</b><small>Kota Bogor</small></span></a><div class="top-actions"><span id="currentUser">Memeriksa akun…</span><span id="roleLabel" class="role-tag" hidden></span><a href="../profil-pbj/" class="back">← Kembali</a></div></div></header>
+<header class="app-top"><div class="container top-inner"><a class="brand" href="../profil-pbj/"><span class="logo-mark">◉</span><span><b>ORBITA PBJ</b><small>Kota Bogor</small></span></a><div class="top-actions"><button type="button" id="psrSidebarToggle" class="psr-menu-toggle" aria-controls="psrSidebar" aria-expanded="true"><span aria-hidden="true" class="psr-toggle-symbol">☰</span><span id="psrMenuLabel">Sembunyikan menu</span></button><span id="currentUser">Memeriksa akun…</span><span id="roleLabel" class="role-tag" hidden></span><a href="../profil-pbj/" class="back">← Kembali</a></div></div></header>
+<div class="psr-shell" id="psrShell">
+<aside class="psr-sidebar" id="psrSidebar" aria-label="Menu Permohonan SiRUP">
+ <div class="psr-sidebar-head"><span>RUANG KERJA</span></div>
+ <nav class="psr-sidebar-nav" aria-label="Navigasi Permohonan SiRUP">
+  <button type="button" class="psr-side-btn active" data-psr-sidebar-tab="ajukan" aria-current="page" title="Ajukan Perubahan"><span class="psr-sidebar-icon" aria-hidden="true">01</span><span class="psr-sidebar-label">Ajukan Perubahan</span></button>
+  <button type="button" class="psr-side-btn" data-psr-sidebar-tab="riwayat" title="Riwayat Pengajuan"><span class="psr-sidebar-icon" aria-hidden="true">02</span><span class="psr-sidebar-label">Riwayat Pengajuan</span></button>
+  <button type="button" class="psr-side-btn" data-psr-sidebar-tab="admin" id="psrAdminLink" title="Verifikasi Admin" hidden><span class="psr-sidebar-icon" aria-hidden="true">03</span><span class="psr-sidebar-label">Verifikasi Admin</span></button>
+ </nav>
+ <a class="psr-sidebar-return" title="Kembali ke ORBITA" href="../profil-pbj/"><span class="psr-sidebar-icon" aria-hidden="true">←</span><span class="psr-sidebar-label">Kembali ke ORBITA</span></a>
+</aside>
 <main class="container">
 <div class="heading"><div><small class="eyebrow">PERENCANAAN PENGADAAN · KOTA BOGOR</small><h1>Permohonan SiRUP</h1><p>Ajukan perubahan data RUP, lampirkan surat, dan pantau hasil pemeriksaannya.</p></div></div>
 <div class="message" id="feedback" role="status">Membuka data Permohonan SiRUP…</div>
@@ -42,7 +52,8 @@
 </section>
 <footer>ORBITA PBJ Kota Bogor · Permohonan SiRUP</footer>
 </main>
+</div><div id="psrSidebarBackdrop" class="psr-sidebar-backdrop" hidden></div>
 <div class="overlay" id="overlay" hidden><div class="overlay-card"><span class="spinner"></span><h3 id="loadingTitle">Memproses data…</h3><p id="loadingDetail">Menghubungi layanan ORBITA</p><strong id="loadingPercent" hidden>Menunggu layanan</strong><div class="loading-overlay-track"><i id="loadingBar"></i></div><small id="loadingElapsed" class="loading-elapsed" role="status" hidden></small></div></div>
 <div id="modal" class="modal-backdrop" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="dialog-top"><div><small id="modalCaption">PERMOHONAN SIRUP</small><h2 id="modalTitle">Rincian permohonan</h2></div><button class="close" id="closeDialog" aria-label="Tutup" type="button">×</button></div><div id="modalBody" class="dialog-body"></div><div id="modalFoot" class="dialog-foot"></div></div></div>
-<script src="../assets/js/selection-config.js?v=28.71"></script><script src="../assets/js/selection-api.js?v=29.22"></script><script src="permohonan.js?v=29.34"></script>
+<script src="../assets/js/selection-config.js?v=28.71"></script><script src="../assets/js/selection-api.js?v=29.22"></script><script src="permohonan.js?v=29.35"></script>
 </body></html>
