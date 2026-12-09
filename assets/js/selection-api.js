@@ -8,8 +8,8 @@
   const token=()=>sessionStorage.getItem(KEY_TOKEN)||'';
   const setToken=t=>t?sessionStorage.setItem(KEY_TOKEN,t):sessionStorage.removeItem(KEY_TOKEN);
 
-  const readActions=new Set(['health','me','bootstrap','bootstrapFast','syncPulse','dashboard','listRequests','requestDetail','listRupOptions','listProductCategories','listConstructionCategories','getCategoryReference','lookupRup','probeDirectUpload','adminList','adminAudit','adminDbHealth','adminDbFindRequest','verifyRequestHps','listNotifications','pokjaSkpReport','exportPokjaSkpPdf']);
-  const nonMutatingActions=new Set([...readActions,'beginDirectUpload','readNotification','sendBroadcast']);
+  const readActions=new Set(['health','me','bootstrap','bootstrapFast','syncPulse','dashboard','listRequests','requestDetail','listRupOptions','listProductCategories','listConstructionCategories','getCategoryReference','lookupRup','probeDirectUpload','adminList','adminAudit','adminDbHealth','adminDbFindRequest','verifyRequestHps','inspectRequestHps','listNotifications','pokjaSkpReport','exportPokjaSkpPdf']);
+  const nonMutatingActions=new Set([...readActions,'beginDirectUpload','readNotification','sendBroadcast','recordLoginMeta']);
   let pendingWrites=0,activeUploads=0,revision=0;
   const uploadsByRequest=new Map();
   let changeChannel=null;
@@ -19,8 +19,11 @@
   const readsInFlight=new Map();
   function call(action,payload={},opts={}){
     if(!readActions.has(action))return request(action,payload,opts);
-    const key=JSON.stringify([action,payload,token(),revision]);if(readsInFlight.has(key))return readsInFlight.get(key);
-    const pending=request(action,payload,opts).finally(()=>readsInFlight.delete(key));readsInFlight.set(key,pending);return pending;
+    // v29.10: sesi/halaman meminta bootstrapFast bersamaan saat login.
+    // Nilai default dinormalisasi agar kedua pemanggil berbagi satu fetch.
+    const body=action==='bootstrapFast'?{year:String(payload.year||'ALL'),status:String(payload.status||''),search:String(payload.search||''),...payload}:payload;
+    const key=JSON.stringify([action,body,token(),revision]);if(readsInFlight.has(key))return readsInFlight.get(key);
+    const pending=request(action,body,opts).finally(()=>readsInFlight.delete(key));readsInFlight.set(key,pending);return pending;
   }
   async function request(action,payload={},opts={}){
     const url=getUrl();

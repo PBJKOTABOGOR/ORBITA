@@ -400,8 +400,8 @@
   }
 
   async function prefetchDetail(id){id=String(id||'');if(!id||!state.me||writing())return null;const key=detailKey(id),summary=state.requests.find(x=>String(x.request_id)===id),cached=cachedDetail(id);if(cached&&summary&&detailMatchesSummary(cached,summary))return cached;if(detailPrefetchLoads.has(key))return detailPrefetchLoads.get(key);const userId=state.me.user_id,activePokja=state.me.role==='POKJA'?state.me.pokja_id:'',rev=writeVersion();const pending=API().call('requestDetail',{requestId:id},{timeoutMs:22000}).then(r=>{if(state.me?.user_id!==userId||(state.me?.role==='POKJA'&&state.me?.pokja_id!==activePokja)||rev!==writeVersion())return null;const next=withPokja(r.data);perbaruiStatusDaftarDariDetail(next);rememberDetail(next);return next}).catch(()=>null).finally(()=>detailPrefetchLoads.delete(key));detailPrefetchLoads.set(key,pending);return pending}
-  function scheduleDetailPrefetch(){clearTimeout(scheduleDetailPrefetch._t);scheduleDetailPrefetch._t=setTimeout(async()=>{if(!state.me||document.hidden||writing()||state.busy)return;const groups=groupRequests(state.requests),page=pageInfo_(groups.length,state.requestPage,state.requestPageSize,[10,20,50]),limit=1;for(const g of groups.slice(page.start,page.end).filter(group=>!paketSelesaiTerbukti(group[0])).slice(0,limit)){if(!canBackgroundRender())break;await prefetchDetail(g[0]?.request_id)}},700)}
-  const BOOT_CACHE='traxpbj_selection_bootstrap_v2907';
+  function scheduleDetailPrefetch(){clearTimeout(scheduleDetailPrefetch._t);scheduleDetailPrefetch._t=setTimeout(async()=>{if(!state.me||document.hidden||writing()||state.busy)return;const groups=groupRequests(state.requests),page=pageInfo_(groups.length,state.requestPage,state.requestPageSize,[10,20,50]),limit=1;for(const g of groups.slice(page.start,page.end).filter(group=>!paketSelesaiTerbukti(group[0])).slice(0,limit)){if(!canBackgroundRender())break;await prefetchDetail(g[0]?.request_id)}},state.me?.role==='POKJA'?3000:700)}
+  const BOOT_CACHE='traxpbj_selection_bootstrap_v2910';
   function saveBootCache(b){try{sessionStorage.setItem(BOOT_CACHE,JSON.stringify({at:Date.now(),data:b}))}catch(_){}}
   function readBootCache(){try{const x=JSON.parse(sessionStorage.getItem(BOOT_CACHE)||'null');return x&&x.data?x:null}catch(_){return null}}
   function clearBootCache(){try{sessionStorage.removeItem(BOOT_CACHE)}catch(_){}}
@@ -467,6 +467,7 @@
     if(state.view==='skp'){await loadSkp(true);return;}
     const nav=navigationVersion,fetchVersion=detailFetchVersion,view=state.view,id=state.detail?.request?.request_id;
     const before=JSON.stringify([state.me,state.requests,state.dashboard?.counts,state.dashboard?.pokja]);
+    // Sinkron Pokja memakai snapshot ringan; status Report tetap diperiksa saat detail/Perbarui.
     await sync();
     if(before!==JSON.stringify([state.me,state.requests,state.dashboard?.counts,state.dashboard?.pokja]))backgroundRenderPending=true;
     if(nav!==navigationVersion||fetchVersion!==detailFetchVersion||!canBackgroundRender())return;
@@ -1329,7 +1330,7 @@
     bindDetailActions();bindAdmin();bindSkp();
   }
 
-  async function sync(force=false){if(!API()?.hasSession()||state.syncing)return;state.syncing=true;const nav=navigationVersion,year=state.filterYear,filter=state.filterStatus,filterOpd=state.filterOpd,filterPokja=state.filterPokja,search=state.search,rev=writeVersion(),fetchVersion=detailFetchVersion,userId=state.me?.user_id;try{const r=await API().call('bootstrap',{year:state.filterYear,status:state.filterStatus,search:state.search,opd:state.filterOpd,pokja:state.filterPokja,includeAll:state.view==='requests'&&(state.requestAllLoaded||state.requestPageSize==='all'),...(state.view==='detail'&&state.detail?.request?{detailRequestId:state.detail.request.request_id,detailUpdatedAt:state.detail.request.updated_at||'',detailInaprocVersion:state.detail.request.inaproc_version||''}:{})},{timeoutMs:30000});if(nav!==navigationVersion||year!==state.filterYear||filter!==state.filterStatus||filterOpd!==state.filterOpd||filterPokja!==state.filterPokja||search!==state.search||rev!==writeVersion()||fetchVersion!==detailFetchVersion||writing()||(userId&&userId!==state.me?.user_id))return;const b=r.data||{};state.me=b.user||state.me;state.dashboard=b.dashboard||state.dashboard;state.requests=b.requests||[];rememberRequestOpds(state.requests);state.requestsLoading=false;state.lastSync=Date.now();state.syncVersion=String(b.syncVersion||state.syncVersion||'');saveBootCache(b);if(b.detail){pendingDetail=withPokja(b.detail);pendingDetailVersion=rev;rememberDetail(pendingDetail)}scheduleDetailPrefetch();if(state.me?.role==='ADMIN'&&state.view==='admin'&&(force||!state.admin))await loadAdmin()}finally{state.syncing=false}}
+  async function sync(force=false){if(!API()?.hasSession()||state.syncing)return;state.syncing=true;const nav=navigationVersion,year=state.filterYear,filter=state.filterStatus,filterOpd=state.filterOpd,filterPokja=state.filterPokja,search=state.search,rev=writeVersion(),fetchVersion=detailFetchVersion,userId=state.me?.user_id;try{const r=await API().call('bootstrap',{year:state.filterYear,fastPokja:state.me?.role==='POKJA'&&!force&&state.view!=='detail',status:state.filterStatus,search:state.search,opd:state.filterOpd,pokja:state.filterPokja,includeAll:state.view==='requests'&&(state.requestAllLoaded||state.requestPageSize==='all'),...(state.view==='detail'&&state.detail?.request?{detailRequestId:state.detail.request.request_id,detailUpdatedAt:state.detail.request.updated_at||'',detailInaprocVersion:state.detail.request.inaproc_version||''}:{})},{timeoutMs:30000});if(nav!==navigationVersion||year!==state.filterYear||filter!==state.filterStatus||filterOpd!==state.filterOpd||filterPokja!==state.filterPokja||search!==state.search||rev!==writeVersion()||fetchVersion!==detailFetchVersion||writing()||(userId&&userId!==state.me?.user_id))return;const b=r.data||{};state.me=b.user||state.me;state.dashboard=b.dashboard||state.dashboard;state.requests=b.requests||[];rememberRequestOpds(state.requests);state.requestsLoading=false;state.lastSync=Date.now();state.syncVersion=String(b.syncVersion||state.syncVersion||'');saveBootCache(b);if(b.detail){pendingDetail=withPokja(b.detail);pendingDetailVersion=rev;rememberDetail(pendingDetail)}scheduleDetailPrefetch();if(state.me?.role==='ADMIN'&&state.view==='admin'&&(force||!state.admin))await loadAdmin()}finally{state.syncing=false}}
   async function applyFilter(){const nav=navigationVersion,userId=state.me?.user_id;state.search=$('#selSearch')?.value||'';state.filterStatus=$('#selStatus')?.value||'';state.filterOpd=['ADMIN','POKJA','KEPALA_UKPBJ'].includes(state.me?.role)?String($('#selOpd')?.value||'').trim():'';state.filterPokja=['ADMIN','KEPALA_UKPBJ'].includes(state.me?.role)?String($('#selFilterPokja')?.value||'').trim():'';state.requestPage=1;busy(true,'Memuat permohonan…');try{const r=await API().call('listRequests',{year:state.filterYear,status:state.filterStatus,search:state.search,opd:state.filterOpd,pokja:state.filterPokja,includeAll:state.requestAllLoaded||state.requestPageSize==='all'});if(nav!==navigationVersion||userId!==state.me?.user_id)return;state.requests=r.data||[];rememberRequestOpds(state.requests);state.requestsLoading=false;render()}catch(e){flash(apiErr(e),'error')}finally{busy(false)}}
   function acknowledgeRequest_(detail){
     const id=String(detail?.request?.request_id||'');if(!id||!state.me)return;
@@ -2910,7 +2911,7 @@
   }
 
   async function pollChanges(){
-    if(document.hidden||!API()?.hasSession()||!host()?.closest('.proc-module.active')||state.busy||writing()||uploading()||anyDocUploading()||userIsInteracting())return;
+    if(document.hidden||!API()?.hasSession()||!host()?.closest('.proc-module.active')||state.busy||state.syncing||(state.me?.role==='POKJA'&&state.requestsLoading)||writing()||uploading()||anyDocUploading()||userIsInteracting())return;
     try{
       const r=await API().call('syncPulse',{}, {timeoutMs:10000}),next=String(r?.data?.version||'');
       if(!next){if(canBackgroundRender())await backgroundSync();return;}
@@ -2930,7 +2931,7 @@
       const b=r.data||{};state.me=b.user||state.me;state.dashboard=b.dashboard||state.dashboard;state.requests=b.requests||state.requests||[];rememberRequestOpds(state.requests);state.requestsLoading=false;
       state.lastSync=Date.now();state.syncVersion=String(b.syncVersion||state.syncVersion||'');saveBootCache(b);
       if(host()?.closest('.proc-module.active')){if(!await applySelectionRoute())renderPreservingPosition();}
-      setTimeout(()=>{if(canBackgroundRender()&&!state.syncing)backgroundSync().catch(()=>{})},160);return true;
+      setTimeout(()=>{if(canBackgroundRender()&&!state.syncing)backgroundSync().catch(()=>{})},state.me?.role==='POKJA'?12000:160);return true;
     }finally{state.syncing=false}
   }
   function stopPolling(){if(pollTimer){clearInterval(pollTimer);pollTimer=null}}
