@@ -1631,3 +1631,16 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 .sel-create-year-chooser select{background:#fff;border:1px solid #cadfeb}
 @media(max-width:900px){.sel-head-actions{flex-wrap:wrap;justify-content:flex-start}}
 @media(max-width:520px){.sel-year-filter{width:100%;justify-content:space-between}}
+
+/* v29.05 — TA pada daftar dan kelompok Pokja dipisah tanpa mengubah layout lama */
+.sel-request-year-line{display:flex!important;align-items:center;flex-wrap:wrap;gap:6px;line-height:1.5}
+.sel-request-year-line>span{display:inline!important;font-size:inherit!important;color:inherit}
+.sel-ta-badge{display:inline-flex;align-items:center;white-space:nowrap;padding:2px 7px;border-radius:6px;font-style:normal;font-size:9px;font-weight:800;letter-spacing:.1px;color:#275675;background:#eaf3fa;border:1px solid #cfdfec}
+.sel-ta-badge.ta-2027{color:#16715d;background:#eaf7f2;border-color:#c1e6d9}
+.sel-pokja-ta{display:inline-block!important;margin:0 0 0 7px;font-size:9px!important;line-height:1.5;padding:2px 6px;border-radius:5px;background:#eaf3fa;color:#285d77;white-space:nowrap}
+.sel-admin-pokja-year{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:2px 0 12px;font-size:11px;font-weight:750;color:#415f72}
+.sel-admin-pokja-year select{padding:7px 11px;border:1px solid #cee0ea;border-radius:8px;background:#f7fbfd;color:#114c72;font:inherit;min-width:115px}
+.sel-admin-pokja-member-year{display:grid;gap:5px;padding:8px 9px;border:1px solid #dde8ef;border-radius:9px;margin-bottom:8px}
+.sel-admin-pokja-member-year>b{font-size:11px;color:#0b5481}
+.sel-admin-pokja-member-year label{display:flex;align-items:center;gap:8px;margin:3px 0}
+.sel-admin-pokja-member-year small{font-size:10px;color:#718595}

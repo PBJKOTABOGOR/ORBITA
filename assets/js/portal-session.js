@@ -5,7 +5,7 @@
   let user=null,provider='',boot=null,restoring=null,generation=0,lastPokjaTeams=[];
   const norm=s=>String(s??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s*-\s*\d+(?:\.\d+){2,}\s*$/,'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const scoped=()=>!!user&&['PPK','OPD'].includes(user.role);
-  const pokjaLabel=(u=user,teams=boot?.dashboard?.pokja||lastPokjaTeams)=>{if(u?.role!=='POKJA')return'';const id=String(u?.pokja_id||'');const name=teams.find(p=>String(p.pokja_id)===id)?.nama||'';return /^pokja\s*\d+/i.test(name)?name:(name||(/^pokja\s*\d+/i.test(id)?id:((Array.isArray(u.pokja_ids)?u.pokja_ids:[]).indexOf(id)>=0?'POKJA '+((u.pokja_ids||[]).indexOf(id)+1):'Pokja aktif')));};
+  const pokjaLabel=(u=user,teams=boot?.dashboard?.pokja||lastPokjaTeams)=>{if(u?.role!=='POKJA')return'';const id=String(u?.pokja_id||'');const team=[...teams,...lastPokjaTeams].find(p=>String(p.pokja_id)===id);const name=team?.nama||'';return name?name+' · TA '+(Number(team.year)||2026):(/^pokja\s*\d+/i.test(id)?id:((Array.isArray(u.pokja_ids)?u.pokja_ids:[]).indexOf(id)>=0?'POKJA '+((u.pokja_ids||[]).indexOf(id)+1):'Pokja aktif'));};
   const opd=()=>scoped()?String(user.opd||'').trim():'';
   const matches=name=>!scoped()||!!opd()&&norm(name)===norm(opd());
   const filter=(rows,name=x=>x.name)=>(rows||[]).filter(r=>matches(name(r)));
@@ -35,7 +35,7 @@
   function accept(next,data=null,source='pbj'){
     generation++;
     const changed=JSON.stringify(user)!==JSON.stringify(next)||provider!==(next?source:'');
-    user=next||null;provider=user?source:'';boot=data||null;if(Array.isArray(data?.dashboard?.pokja))lastPokjaTeams=data.dashboard.pokja;
+    user=next||null;provider=user?source:'';boot=data||null;if(Array.isArray(data?.dashboard?.pokja)){const byId=new Map(lastPokjaTeams.map(t=>[String(t.pokja_id),t]));data.dashboard.pokja.forEach(t=>byId.set(String(t.pokja_id),t));lastPokjaTeams=[...byId.values()];}
     try{if(user)sessionStorage.setItem(KEY,JSON.stringify({user,provider}));else sessionStorage.removeItem(KEY);}catch(_){}
     header();
     if(changed||data)document.dispatchEvent(new CustomEvent('trax:session-change',{detail:{user,provider,bootstrap:boot}}));
@@ -55,7 +55,7 @@
     const chooser=$('#portalPokjaChooser'),pick=$('#portalActivePokja');if(chooser&&pick){
       const ids=Array.isArray(user?.pokja_ids)?user.pokja_ids:[],teams=boot?.dashboard?.pokja||lastPokjaTeams;
       chooser.hidden=provider!=='pbj'||user?.role!=='POKJA'||ids.length===0;
-      pick.replaceChildren(...ids.map(id=>{const opt=document.createElement('option'),team=teams.find(p=>String(p.pokja_id)===String(id));opt.value=id;opt.textContent=team?.nama||id;return opt;}));pick.value=user?.pokja_id||ids[0]||'';
+      pick.replaceChildren(...ids.map(id=>{const opt=document.createElement('option'),team=[...teams,...lastPokjaTeams].find(p=>String(p.pokja_id)===String(id));opt.value=id;opt.textContent=team?team.nama+' · TA '+(Number(team.year)||2026):id;return opt;}));pick.value=user?.pokja_id||ids[0]||'';
       const msg=$('#portalPokjaMessage');if(msg)msg.textContent=ids.length>1?'Pilih Pokja untuk membuka daftar permohonannya.':'Pokja aktif pada akun ini.';
     }
     const editor=$('#portalPasswordEditor');if(editor)editor.hidden=true;
@@ -89,7 +89,7 @@
     const pbj=window.TRAXPBJ_SELECTION_API,content=window.TRAXPBJ_API;
     if(pbj?.hasSession()){const token=pbj.token();pbj.call('logout',{token},{auth:false}).catch(()=>{});pbj.setToken('');}
     if(content?.hasSession()){const token=sessionStorage.getItem('traxpbj_admin_token');content.post('logout',{token},{token:false,emit:false}).catch(()=>{});content.clearSession();}
-    for(const key of ['traxpbj_selection_bootstrap_v275','traxpbj_selection_bootstrap_v276','traxpbj_selection_bootstrap_v277','traxpbj_selection_bootstrap_v2713','traxpbj_selection_bootstrap_v2902'])sessionStorage.removeItem(key);
+    for(const key of ['traxpbj_selection_bootstrap_v275','traxpbj_selection_bootstrap_v276','traxpbj_selection_bootstrap_v277','traxpbj_selection_bootstrap_v2713','traxpbj_selection_bootstrap_v2902','traxpbj_selection_bootstrap_v2905'])sessionStorage.removeItem(key);
     accept(null);close();
   }
   async function restore(){
@@ -98,7 +98,7 @@
       const api=window.TRAXPBJ_SELECTION_API;
       let cached=null;try{cached=JSON.parse(sessionStorage.getItem(KEY)||'null')}catch(_){}
       if(api?.hasSession()){
-        let cachedBoot=null;try{const box=JSON.parse(sessionStorage.getItem('traxpbj_selection_bootstrap_v2902')||'null');if(box?.data&&Date.now()-Number(box.at||0)<10*60*1000)cachedBoot=box.data;}catch(_){}
+        let cachedBoot=null;try{const box=JSON.parse(sessionStorage.getItem('traxpbj_selection_bootstrap_v2905')||'null');if(box?.data&&Date.now()-Number(box.at||0)<10*60*1000)cachedBoot=box.data;}catch(_){}
         if(cached?.provider==='pbj')accept(cached.user,cachedBoot,'pbj');
         const started=generation,token=api.token();
         const current=()=>started===generation&&token===api.token();
@@ -130,7 +130,7 @@
     button.disabled=true;button.classList.add('is-switching');button.setAttribute('aria-busy','true');
     const previous=button.textContent;button.textContent='Mengganti Pokja…';if(info){info.innerHTML='<span class="portal-pokja-wait"><i aria-hidden="true"></i> Menyimpan Pokja aktif…</span>'; }
     try{const api=window.TRAXPBJ_SELECTION_API;const response=await api.call('switchActivePokja',{pokjaId:id},{timeoutMs:18000});
-      for(const key of ['traxpbj_selection_bootstrap_v275','traxpbj_selection_bootstrap_v276','traxpbj_selection_bootstrap_v277','traxpbj_selection_bootstrap_v2713','traxpbj_selection_bootstrap_v2902'])sessionStorage.removeItem(key);
+      for(const key of ['traxpbj_selection_bootstrap_v275','traxpbj_selection_bootstrap_v276','traxpbj_selection_bootstrap_v277','traxpbj_selection_bootstrap_v2713','traxpbj_selection_bootstrap_v2902','traxpbj_selection_bootstrap_v2905'])sessionStorage.removeItem(key);
       // Satu request wajib saja. Daftar dan ringkasan Pokja baru dimuat oleh halaman saat dibuka.
       accept(response.data,null,'pbj');close();
     }catch(e){if(info)info.textContent=e.message||'Gagal mengganti Pokja.';}
