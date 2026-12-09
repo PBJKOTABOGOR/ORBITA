@@ -1644,3 +1644,28 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 .sel-admin-pokja-member-year>b{font-size:11px;color:#0b5481}
 .sel-admin-pokja-member-year label{display:flex;align-items:center;gap:8px;margin:3px 0}
 .sel-admin-pokja-member-year small{font-size:10px;color:#718595}
+
+/* v29.06 — ajukan ulang langsung dari kartu permohonan yang ditolak */
+.sel-request-reapply-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 14px 11px;background:#fff}
+.sel-request-reapply-btn,.sel-request-reapply-done{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:7px 13px;border-radius:9px;font-family:inherit;font-size:10.5px;font-weight:800;line-height:1.1;white-space:nowrap}
+.sel-request-reapply-btn{border:1px solid #0b80b5;background:#0a87b6;color:#fff;cursor:pointer;transition:background .16s,border-color .16s}
+.sel-request-reapply-btn:hover{background:#086f9a;border-color:#086f9a}
+.sel-request-reapply-btn:focus-visible{outline:2px solid #087fb0;outline-offset:3px}
+.sel-request-reapply-done{border:1px solid #e2e8ed;background:#f4f7f9;color:#718593;cursor:default}
+@media(max-width:760px){.sel-request-reapply-actions{padding:0 10px 9px}.sel-request-reapply-btn,.sel-request-reapply-done{min-height:32px;font-size:10px}}
+
+/* v29.07: Tahun Anggaran di atas nomor paket, dan formulir Pra-DPA */
+.sel-request-code .sel-ta-badge{justify-self:start;margin-bottom:3px;font-size:9px;line-height:1.35}
+.sel-request-code>small{margin-top:2px}
+.sel-pra-dpa-tag{font-size:9px;font-weight:800;font-style:normal;color:#995b16;background:#fff5e7;border:1px solid #f2ddbd;padding:2px 7px;border-radius:6px}
+.sel-pra-dpa-admin,.sel-pra-dpa-detail{margin-bottom:12px}
+.sel-pra-dpa-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:8px 0}
+.sel-pra-dpa-grid>label{display:grid;gap:6px;font-size:11px;font-weight:750;color:#36586d;min-width:0}
+.sel-pra-dpa-grid input,.sel-pra-dpa-grid select,.sel-pra-dpa-grid textarea{width:100%;border:1px solid #d6e4eb;border-radius:10px;background:white;padding:10px 12px;font:inherit;font-size:12px;min-width:0}
+.sel-pra-dpa-grid input:focus,.sel-pra-dpa-grid select:focus{outline:2px solid #9ed6ef;outline-offset:1px}
+.sel-pra-dpa-confirm{display:flex!important;align-items:center;gap:7px;align-self:end;font-size:10px!important}
+.sel-pra-dpa-confirm input{width:auto;flex:none}
+.sel-pra-dpa-description,.sel-pra-dpa-footer{grid-column:1/-1;margin:0}
+.sel-pra-dpa-description{font-size:11px;color:#637f90;line-height:1.6}
+.sel-pra-dpa-footer{display:flex;justify-content:flex-end}
+@media(max-width:680px){.sel-pra-dpa-grid{grid-template-columns:1fr}}
