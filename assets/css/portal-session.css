@@ -81,3 +81,7 @@ button.admin-entry{font-family:inherit;cursor:pointer}.admin-entry [data-portal-
 #portalSwitchPokja.is-switching{opacity:.83;cursor:wait}
 @keyframes portalPokjaWait{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.portal-pokja-wait i{animation:none}}
+
+/* v29.14: daftar Pokja aktif ditampilkan sebagai teks, bukan pilihan login. */
+#portalAccountOffice{line-height:1.55;overflow-wrap:anywhere}
+.portal-scope:not([hidden]){white-space:normal;overflow-wrap:anywhere;text-align:right;line-height:1.45}

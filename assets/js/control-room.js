@@ -133,11 +133,10 @@
     if(!showing)return;
     const roleNames={ADMIN:'Admin',PPK:'PPK / OPD',KEPALA_UKPBJ:'Kepala UKPBJ',POKJA:'Pokja Pemilihan',PIMPINAN:'Pimpinan',PENGAWAS:'Pengawas'};
     $('#procSelectionAccountName').textContent=String(person.nama||person.username||'');
-    const team=person.role==='POKJA'?(String(person.pokja_id||'').match(/\d+/)?.[0]||''):'';
-    const resolved=person.role==='POKJA'?((window.TRAXPBJ_SESSION?.getBootstrap?.()?.dashboard?.pokja||[]).find(p=>String(p.pokja_id)===String(person.pokja_id))?.nama||''):'';
-    const pick=(person.pokja_ids||[]).indexOf(person.pokja_id);
-    const teamNumber=team&&Number(team)>0?Number(team):(pick>=0?pick+1:0);
-    const label=resolved||(teamNumber?'POKJA '+teamNumber:'');
+    const ids=person.role==='POKJA'?(Array.isArray(person.pokja_ids)?person.pokja_ids:(person.pokja_id?[person.pokja_id]:[])):[];
+    const teams=window.TRAXPBJ_SESSION?.getBootstrap?.()?.dashboard?.pokja||[];
+    const names=ids.map(id=>{const p=teams.find(t=>String(t.pokja_id)===String(id));return p?p.nama+' · TA '+(Number(p.year)||2026):'';}).filter(Boolean);
+    const label=names.join(', ')||(ids.length?ids.length+' Pokja':'');
     $('#procSelectionAccountRole').textContent=(roleNames[person.role]||String(person.role||''))+(person.role==='POKJA'&&label?' · '+label:'');
   }
   function syncRoomHeading(){

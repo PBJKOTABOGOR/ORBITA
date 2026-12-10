@@ -1669,3 +1669,7 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 .sel-pra-dpa-description{font-size:11px;color:#637f90;line-height:1.6}
 .sel-pra-dpa-footer{display:flex;justify-content:flex-end}
 @media(max-width:680px){.sel-pra-dpa-grid{grid-template-columns:1fr}}
+
+/* v29.14: Pokja penanggung jawab tampil pada tiap kartu, tanpa memilih tim di login. */
+.sel-app .sel-request-copy .sel-request-pokja-label{display:inline-flex;align-items:center;max-width:100%;width:max-content;margin-top:4px;padding:3px 8px;border:1px solid #cbdff0;border-radius:6px;background:#edf6fd;color:#145f86;font-size:9px!important;line-height:1.35;font-weight:800;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:700px){.sel-app .sel-request-copy .sel-request-pokja-label{font-size:8px!important}}
