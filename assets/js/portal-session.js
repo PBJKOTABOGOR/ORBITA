@@ -5,16 +5,67 @@
   let user=null,provider='',boot=null,restoring=null,generation=0,lastPokjaTeams=[];
   const norm=s=>String(s??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/\s*-\s*\d+(?:\.\d+){2,}\s*$/,'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const scoped=()=>!!user&&['PPK','OPD'].includes(user.role);
-  // Daftar keanggotaan Pokja langsung mengikuti pilihan Admin, tanpa login per tim.
-  const pokjaLabel=(u=user,teams=boot?.dashboard?.pokja||lastPokjaTeams)=>{
-    if(u?.role!=='POKJA')return '';
+  // Keanggotaan Pokja tetap mengikuti data Admin; tak ada pilihan tim saat login.
+  const pokjaLabel=(u=user)=>u?.role==='POKJA'?'POKJA PEMILIHAN':'';
+  const pokjaMemberships=(u=user,teams=boot?.dashboard?.pokja||lastPokjaTeams)=>{
+    if(u?.role!=='POKJA')return [];
     const ids=Array.isArray(u.pokja_ids)?u.pokja_ids:(u.pokja_id?[u.pokja_id]:[]);
     const known=[...(teams||[]),...lastPokjaTeams],seen=new Set();
     return ids.map(id=>{
-      const team=known.find(p=>String(p.pokja_id)===String(id));
-      return team?(team.nama+' · TA '+(Number(team.year)||2026)):'';
-    }).filter(label=>label&&!seen.has(label)&&seen.add(label)).join(' / ')||(ids.length?'Anggota '+ids.length+' Pokja':'Belum tergabung dalam Pokja aktif');
+      const key=String(id||'');
+      if(!key||seen.has(key))return null;
+      seen.add(key);
+      const team=known.find(p=>String(p.pokja_id)===key);
+      return {id:key,nama:String(team?.nama||'Pokja belum dimuat'),year:team?.year?Number(team.year):null};
+    }).filter(Boolean).sort((a,b)=>(Number(a.year)||9999)-(Number(b.year)||9999)||a.nama.localeCompare(b.nama,'id',{numeric:true}));
   };
+  let pokjaModal=null,pokjaModalTrigger=null,pokjaModalKeydown=null;
+  function closePokjaMembershipModal(restoreFocus=true){
+    if(!pokjaModal)return;
+    const trigger=pokjaModalTrigger;
+    pokjaModal.remove();pokjaModal=null;pokjaModalTrigger=null;
+    if(pokjaModalKeydown)document.removeEventListener('keydown',pokjaModalKeydown);
+    pokjaModalKeydown=null;
+    if(restoreFocus&&trigger?.isConnected)trigger.focus();
+  }
+  function renderPokjaMembershipModal(){
+    const list=pokjaModal?.querySelector('#portalPokjaMembershipList');if(!list)return;
+    list.replaceChildren();
+    const teams=pokjaMemberships();
+    if(!teams.length){
+      const empty=document.createElement('p');empty.className='portal-pokja-membership-empty';
+      empty.textContent='Akun belum terdaftar sebagai anggota Pokja aktif.';
+      list.appendChild(empty);return;
+    }
+    const years=new Map();
+    teams.forEach(t=>{const year=t.year?String(t.year):'Belum tersedia';if(!years.has(year))years.set(year,[]);years.get(year).push(t)});
+    for(const [year,items] of years){
+      const group=document.createElement('section');group.className='portal-pokja-membership-year';
+      const h=document.createElement('h3');h.textContent=year==='Belum tersedia'?'Tahun Anggaran belum dimuat':'TA '+year;
+      const ul=document.createElement('ul');
+      items.forEach(item=>{const li=document.createElement('li');li.textContent=item.nama;ul.appendChild(li)});
+      group.append(h,ul);list.appendChild(group);
+    }
+  }
+  function openPokjaMembershipModal(trigger){
+    if(provider!=='pbj'||user?.role!=='POKJA')return;
+    if(pokjaModal){pokjaModal.querySelector('[data-close-pokja-membership]')?.focus();return;}
+    pokjaModalTrigger=trigger||document.activeElement;
+    const overlay=document.createElement('div');overlay.id='portalPokjaMembershipDialog';
+    overlay.className='portal-pokja-membership-overlay';
+    // Konten tetap; nama Pokja dimasukkan lewat textContent, bukan HTML akun.
+    overlay.innerHTML='<div class="portal-pokja-membership-card" role="dialog" aria-modal="true" aria-labelledby="portalPokjaMembershipTitle"><div class="portal-pokja-membership-head"><div><small>KEANGGOTAAN AKUN</small><h2 id="portalPokjaMembershipTitle">Pokja Pemilihan</h2><p>Tim yang ditetapkan oleh Admin UKPBJ.</p></div><button type="button" data-close-pokja-membership aria-label="Tutup daftar Pokja" title="Tutup">×</button></div><div id="portalPokjaMembershipList" class="portal-pokja-membership-list"></div></div>';
+    overlay.addEventListener('click',e=>{if(e.target===overlay||e.target.closest?.('[data-close-pokja-membership]'))closePokjaMembershipModal()});
+    pokjaModalKeydown=e=>{
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePokjaMembershipModal();return}
+      if(e.key==='Tab'){e.preventDefault();overlay.querySelector('[data-close-pokja-membership]')?.focus()}
+    };
+    // Listener capture mencegah Escape jatuh ke dialog login yang terpisah.
+    document.addEventListener('keydown',pokjaModalKeydown,true);
+    document.body.appendChild(overlay);pokjaModal=overlay;
+    renderPokjaMembershipModal();
+    overlay.querySelector('[data-close-pokja-membership]')?.focus();
+  }
   const opd=()=>scoped()?String(user.opd||'').trim():'';
   const matches=name=>!scoped()||!!opd()&&norm(name)===norm(opd());
   const filter=(rows,name=x=>x.name)=>(rows||[]).filter(r=>matches(name(r)));
@@ -39,12 +90,25 @@
   function header(){
     const label=$('[data-portal-label]');if(label)label.textContent=user?(user.nama||'Akun'):'Login';
     const entry=$('[data-portal-login]');if(entry)entry.setAttribute('aria-label',user?'Buka akun':'Login');
-    const banner=$('#portalScope');if(banner){const isPokja=provider==='pbj'&&user?.role==='POKJA',scope=scoped();banner.hidden=!(scope||isPokja);banner.textContent=isPokja?pokjaLabel():(scope?(opd()||'OPD akun belum ditetapkan'):'');banner.setAttribute('role','status');banner.title=isPokja?'Keanggotaan Pokja akun ini':scope?'Satuan kerja aktif':'';}
+    const banner=$('#portalScope');if(banner){
+      const isPokja=provider==='pbj'&&user?.role==='POKJA',scope=scoped();
+      banner.hidden=!(scope||isPokja);banner.replaceChildren();
+      if(isPokja){
+        const button=document.createElement('button');button.type='button';button.className='portal-pokja-membership-trigger';
+        button.textContent=pokjaLabel();button.setAttribute('aria-haspopup','dialog');
+        button.setAttribute('aria-controls','portalPokjaMembershipDialog');
+        button.title='Klik untuk melihat keanggotaan Pokja';
+        button.addEventListener('click',()=>openPokjaMembershipModal(button));
+        banner.appendChild(button);if(pokjaModal)pokjaModalTrigger=button;
+        banner.removeAttribute('role');banner.removeAttribute('title');
+      }else{banner.textContent=scope?(opd()||'OPD akun belum ditetapkan'):'';banner.setAttribute('role','status');banner.title=scope?'Satuan kerja aktif':'';}
+    }
   }
   function accept(next,data=null,source='pbj'){
     generation++;
     const changed=JSON.stringify(user)!==JSON.stringify(next)||provider!==(next?source:'');
     user=next||null;provider=user?source:'';boot=data||null;if(Array.isArray(data?.dashboard?.pokja)){const byId=new Map(lastPokjaTeams.map(t=>[String(t.pokja_id),t]));data.dashboard.pokja.forEach(t=>byId.set(String(t.pokja_id),t));lastPokjaTeams=[...byId.values()];}
+    if(!user||provider!=='pbj'||user.role!=='POKJA')closePokjaMembershipModal(false);else if(pokjaModal)renderPokjaMembershipModal();
     try{if(user)sessionStorage.setItem(KEY,JSON.stringify({user,provider}));else sessionStorage.removeItem(KEY);}catch(_){}
     header();
     if(changed||data)document.dispatchEvent(new CustomEvent('trax:session-change',{detail:{user,provider,bootstrap:boot}}));
@@ -60,7 +124,7 @@
     const dialog=$('#portalLogin');if(!dialog)return;
     setPasswordVisibility(false);
     const account=$('#portalAccount'),form=$('#portalLoginForm');if(account)account.hidden=!user;if(form)form.hidden=!!user;
-    const name=$('#portalAccountName'),office=$('#portalAccountOffice');if(name)name.textContent=user?.nama||'';if(office)office.textContent=user?.role==='POKJA'?'POKJA · '+pokjaLabel():(user?.opd||user?.role||'');
+    const name=$('#portalAccountName'),office=$('#portalAccountOffice');if(name)name.textContent=user?.nama||'';if(office)office.textContent=user?.role==='POKJA'?pokjaLabel():(user?.opd||user?.role||'');
     const editor=$('#portalPasswordEditor');if(editor)editor.hidden=true;
     const changeBtn=$('#portalChangePassword');if(changeBtn)changeBtn.hidden=provider!=='pbj'||!user;
     const cms=$('#portalContentManager');if(cms)cms.hidden=provider!=='content';

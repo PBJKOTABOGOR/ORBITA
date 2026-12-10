@@ -85,3 +85,26 @@ button.admin-entry{font-family:inherit;cursor:pointer}.admin-entry [data-portal-
 /* v29.14: daftar Pokja aktif ditampilkan sebagai teks, bukan pilihan login. */
 #portalAccountOffice{line-height:1.55;overflow-wrap:anywhere}
 .portal-scope:not([hidden]){white-space:normal;overflow-wrap:anywhere;text-align:right;line-height:1.45}
+
+
+/* v29.15: nama Pokja pada halaman Home ringkas; anggota tim lewat dialog. */
+.portal-scope .portal-pokja-membership-trigger{display:inline-flex;align-items:center;justify-content:center;max-width:100%;border:0;background:transparent;padding:5px 3px;color:#24495f;font:inherit;font-weight:900;letter-spacing:.015em;line-height:1.3;cursor:pointer}
+.portal-scope .portal-pokja-membership-trigger:hover{color:#0877a3;text-decoration:underline;text-underline-offset:3px}
+.portal-scope .portal-pokja-membership-trigger:focus-visible{outline:2px solid #1486b5;outline-offset:4px;border-radius:5px}
+.portal-pokja-membership-overlay{position:fixed;inset:0;z-index:1300;display:grid;place-items:center;padding:18px;background:rgba(10,36,55,.48)}
+.portal-pokja-membership-card{width:min(440px,100%);max-height:min(80vh,640px);overflow-y:auto;background:#fff;color:#153950;border:1px solid #d5e6ef;border-radius:18px;box-shadow:0 24px 80px rgba(7,37,58,.22);padding:23px}
+.portal-pokja-membership-head{display:flex;gap:15px;align-items:flex-start;justify-content:space-between}
+.portal-pokja-membership-head small{font-size:10px;letter-spacing:.1em;font-weight:800;color:#2580a8}
+.portal-pokja-membership-head h2{font-size:21px;line-height:1.25;letter-spacing:-.02em;margin:4px 0 5px}
+.portal-pokja-membership-head p{font-size:12px;line-height:1.55;color:#6b8493;margin:0}
+.portal-pokja-membership-head button{flex:none;display:grid;place-items:center;width:34px;height:34px;min-height:34px;border:0;border-radius:50%;background:#edf5f9;color:#3a6379;font-size:22px;line-height:1;cursor:pointer}
+.portal-pokja-membership-head button:hover{background:#dceef6}
+.portal-pokja-membership-head button:focus-visible{outline:2px solid #1683b0;outline-offset:2px}
+.portal-pokja-membership-list{display:grid;gap:13px;margin-top:20px}
+.portal-pokja-membership-year{background:#f7fafc;border:1px solid #e1ebf1;border-radius:12px;padding:13px}
+.portal-pokja-membership-year h3{margin:0 0 10px;font-size:12px;font-weight:900;color:#1c658b}
+.portal-pokja-membership-year ul{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.portal-pokja-membership-year li{background:#fff;border:1px solid #e1eaf1;border-radius:8px;padding:9px 11px;font-size:13px;font-weight:750;color:#22445c}
+.portal-pokja-membership-empty{font-size:13px;color:#738898;line-height:1.6;margin:0}
+@media(max-width:480px){.portal-pokja-membership-card{padding:18px}.portal-pokja-membership-head h2{font-size:19px}}
+@media(prefers-reduced-motion:reduce){.portal-pokja-membership-overlay{animation:none!important}}
