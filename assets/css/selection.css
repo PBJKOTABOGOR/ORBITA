@@ -1673,3 +1673,7 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 /* v29.14: Pokja penanggung jawab tampil pada tiap kartu, tanpa memilih tim di login. */
 .sel-app .sel-request-copy .sel-request-pokja-label{display:inline-flex;align-items:center;max-width:100%;width:max-content;margin-top:4px;padding:3px 8px;border:1px solid #cbdff0;border-radius:6px;background:#edf6fd;color:#145f86;font-size:9px!important;line-height:1.35;font-weight:800;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:700px){.sel-app .sel-request-copy .sel-request-pokja-label{font-size:8px!important}}
+
+/* v29.17 - Informasi wajib BA Kaji Ulang putaran berjalan. */
+.sel-kaji-ba-notice {display:block;margin-top:5px;color:#a24e13;font-weight:650;line-height:1.55;}
+.sel-kaji-ba-ready {display:block;margin-top:5px;color:#207552;font-weight:650;line-height:1.55;}
