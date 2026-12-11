@@ -588,10 +588,11 @@
 
   function negoPhaseLabel(r){return ({SIAP_NEGOSIASI:'Menunggu dokumen Negosiasi',NEGOSIASI:'Menunggu dokumen Negosiasi',HASIL_NEGOSIASI:'Menunggu dokumen Negosiasi',HANDOVER:'Handover ke PPK',BATAL:'Negosiasi Dibatalkan'})[r.nego_stage]||''}
   function miniPhaseLabel(r){return ({SIAP_TAYANG:'Menunggu penayangan',TAYANG:'Sedang ditayangkan',EVALUASI:'Evaluasi pemenang',HANDOVER:'Handover ke PPK',GAGAL:'Kompetisi gagal · Perbaikan PPK',REVIU_ULANG:'Reviu ulang',BATAL:'Kompetisi dibatalkan'})[r.mini_stage]||''}
+  function isOrderCancelledAfterHandover2920_(r){return r?.status==='BATAL'&&Boolean(String(r?.order_cancelled_at||'').trim());}
   function requestPipeline(r){
-    const current=tahapPaket(r),stopped=['DITOLAK_KEPALA','BATAL'].includes(r.status),closed=paketSelesaiTerbukti(r);
+    const current=tahapPaket(r),stopped=['DITOLAK_KEPALA','BATAL'].includes(r.status),closed=paketSelesaiTerbukti(r),orderCancelled=isOrderCancelledAfterHandover2920_(r);
     return `<nav class="sel-mini-pipeline" data-status="${esc(r.status)}" aria-label="Tahapan ${esc(r.request_id)}">${pipelineSteps(r).map((step,i)=>{
-      const active=i===current,done=(i<current||closed)&&!stopped;const label=active&&stopped?(r.status==='BATAL'?(r.order_cancelled_at?'Pesanan Dibatalkan':'Batal'):'Ditolak'):(active&&r.status==='PERLU_PERBAIKAN_PPK'?'Perlu Perbaikan PPK':processStepName(r,i)),running=active&&r.status==='PROSES_INAPROC'&&!closed;
+      const active=i===current,done=(i<current||closed)&&(!stopped||orderCancelled);const label=active&&stopped?(r.status==='BATAL'?(r.order_cancelled_at?'Pesanan Dibatalkan':'Batal'):'Ditolak'):(active&&r.status==='PERLU_PERBAIKAN_PPK'?'Perlu Perbaikan PPK':processStepName(r,i)),running=active&&r.status==='PROSES_INAPROC'&&!closed;
       return `<button type="button" class="sel-mini-step ${done?'done':''} ${active?'active':''} ${running?'running':''} ${active&&stopped?'stopped':''}" data-request-step="${i}" data-step-request="${esc(r.request_id)}" aria-current="${active?'step':'false'}" aria-label="${esc(label)}${running?' · Sedang berjalan':active?' · Aktif':done?' · Selesai':' · Belum dimulai'}"><i aria-hidden="true">${done?'✓':i+1}</i><span>${esc(label)}</span>${running?'<em>Sedang berjalan</em>':''}</button>`;
     }).join('')}</nav>`;
   }
@@ -686,7 +687,14 @@
     }
     return 0;
   }
-  function stepper(r){const cur=stepIndex(r),rejected=r.status==='DITOLAK_KEPALA',stopped=['DITOLAK_KEPALA','BATAL'].includes(r.status);return `<div class="sel-stepper" data-status="${esc(r.status)}">${pipelineSteps(r).map((x,i)=>{const isRejected=rejected&&i===1,isCancelled=r.status==='BATAL'&&i===4;const label=isRejected?'Ditolak':isCancelled?'Batal':i<cur&&!stopped?'Selesai':i===cur?'Saat ini':'Berikutnya';return `<button type="button" class="sel-step ${i<cur&&!stopped?'done':i===cur?'active':''} ${warnStatuses.has(r.status)&&i===cur?'warn':''} ${isRejected||isCancelled?'rejected':''} ${inspectedStep===i?'inspecting':''}" data-step-tip="${i}" aria-pressed="${(inspectedStep??cur)===i}" aria-current="${i===cur?'step':'false'}"><small>${String(i+1).padStart(2,'0')}</small><b>${esc(processStepName(r,i))}</b><span>${label}</span></button>`}).join('')}</div>`}
+  function stepper(r){
+    const cur=stepIndex(r),rejected=r.status==='DITOLAK_KEPALA',stopped=['DITOLAK_KEPALA','BATAL'].includes(r.status),orderCancelled=isOrderCancelledAfterHandover2920_(r);
+    return `<div class="sel-stepper" data-status="${esc(r.status)}">${pipelineSteps(r).map((x,i)=>{
+      const isRejected=rejected&&i===1,isCancelled=r.status==='BATAL'&&i===(orderCancelled?5:4),done=i<cur&&(!stopped||orderCancelled);
+      const label=isRejected?'Ditolak':isCancelled?(orderCancelled?'Pesanan Dibatalkan':'Batal'):done?'Selesai':i===cur?'Saat ini':'Berikutnya';
+      return `<button type="button" class="sel-step ${done?'done':i===cur?'active':''} ${warnStatuses.has(r.status)&&i===cur?'warn':''} ${isRejected||isCancelled?'rejected':''} ${inspectedStep===i?'inspecting':''}" data-step-tip="${i}" aria-pressed="${(inspectedStep??cur)===i}" aria-current="${i===cur?'step':'false'}"><small>${String(i+1).padStart(2,'0')}</small><b>${esc(processStepName(r,i))}</b><span>${label}</span></button>`
+    }).join('')}</div>`;
+  }
 
   function stageInfo(d,index){
     const r=d.request,cur=stepIndex(r),role=state.me?.role;
@@ -698,6 +706,7 @@
       if(index===2){title=r.status==='PERLU_PERBAIKAN_PPK'?'Menunggu tindak lanjut PPK':'Kaji Ulang';text=r.status==='PERLU_PERBAIKAN_PPK'?'PPK dapat menambahkan catatan atau mengganti dokumen yang perlu diperbaiki.':r.kaji_ulang_date?'Kaji Ulang terakhir: '+dateOnly(r.kaji_ulang_date):(forPpk?'Menunggu hasil Kaji Ulang.':'Pokja memeriksa dokumen persiapan dan membuat BA Kaji Ulang.');}
       if(index===3){title=r.status==='PERLU_DETAIL_PPK'?'Lengkapi detail '+requestProcessLabel(r):'Detail Pemilihan';text=r.status==='PERLU_DETAIL_PPK'?'Metode sudah ditetapkan Pokja. PPK melengkapi detail proses sebelum dilanjutkan.':(requestSelectionProcess(r)==='NEGOSIASI'&&['SIAP_PROSES_INAPROC','PROSES_INAPROC','SELESAI','BATAL'].includes(r.status)?'Tahap ini dilewati karena Negosiasi langsung dilanjutkan setelah Kaji Ulang.':'Menunggu hasil Kaji Ulang.');}
       if(index>=4){text=forPpk?'Pantau perkembangan paket dan periksa dokumen hasil pemilihan jika sudah tersedia.':'Proses dilakukan sesuai metode yang dipilih Pokja.';}
+      if(index===5&&isOrderCancelledAfterHandover2920_(r)){title='Pesanan Dibatalkan';text='Pembatalan pesanan dicatat setelah Handover PPK. Hasil pemilihan Pokja tetap tersimpan, dan HPS permohonan lama dilepas dari alokasi pagu RUP.';}
       return {title,text,actions};
     }
     if(index===0){text=r.previous_request_id?`Pengajuan ulang dari ${r.previous_request_id}.`:(cur===0?'Lengkapi dokumen sebelum mengirim permohonan.':'Permohonan telah dikirim oleh PPK.');actions.push(['docs','Lihat dokumen']);}
@@ -726,7 +735,8 @@
     }
     if(index===5){
       const p=d.inaproc||r.inaproc_progress;
-      if(cur<5){text='Menunggu hasil pemilihan diserahkan kepada PPK.';}
+      if(isOrderCancelledAfterHandover2920_(r)){title='Pesanan Dibatalkan';text='Pesanan dibatalkan setelah Handover PPK. Proses pemilihan Pokja sudah selesai; alokasi HPS dilepas dan riwayat tetap tersimpan.';}
+      else if(cur<5){text='Menunggu hasil pemilihan diserahkan kepada PPK.';}
       else{title='Handover ke PPK';text=p?.state==='ready'?`${p.count-p.completed} transaksi berjalan · ${p.completed} selesai.`:'Hasil pemilihan diserahkan kepada PPK. Tindak lanjuti persetujuan pesanan sesuai ketentuan 3 hari kerja.';actions.push(['report','Lihat progres INAPROC']);}
     }
     if(index===6){const p=d.inaproc||r.inaproc_progress;title=r.status==='SELESAI'?'Paket selesai':'Menunggu penyelesaian';text=p?.state==='ready'?(p.completed===p.count?'Seluruh transaksi selesai.':`${p.completed} dari ${p.count} transaksi selesai.`):r.status==='SELESAI'?'Paket telah diselesaikan.':'Masih menunggu penyelesaian transaksi.';if(cur>=5)actions.push(['report','Lihat progres INAPROC']);actions.push(['history','Lihat riwayat']);}
@@ -1138,6 +1148,7 @@
   }
 
   function skpStatus(r){
+    if(isOrderCancelledAfterHandover2920_(r)||(r.status==='BATAL'&&(r.mini_stage==='HANDOVER'||r.nego_stage==='HANDOVER')))return 'Pesanan dibatalkan setelah Handover PPK';
     if(r.status==='SELESAI')return 'Selesai';
     if(r.selection_process==='MINI_KOMPETISI'){
       if(r.status==='BATAL'||r.mini_stage==='BATAL')return 'Kompetisi batal';
