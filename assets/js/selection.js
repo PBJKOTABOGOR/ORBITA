@@ -518,9 +518,50 @@
     return r?.status==='SELESAI'||(['PROSES_INAPROC','SIAP_PROSES_INAPROC'].includes(r?.status)&&p?.state==='ready'&&Number(p.count)>0&&Number(p.completed)>=Number(p.count));
   }
   function tahapPaket(r){return paketSelesaiTerbukti(r)?6:stepIndex(r)}
-  function requestCodeLabel(r,ctx={}){if(ctx.isLatestInGroup&&r.previous_request_id)return'Pengajuan ulang';if(ctx.groupSize>1&&ctx.index>0)return'Pengajuan sebelumnya';if(r.previous_request_id)return'Pengajuan ulang';return'Nomor paket'}
+  function requestCodeLabel(r,ctx={}){if(ctx.isLatestInGroup&&(r.previous_request_id||ctx.groupedByHistory))return'Pengajuan ulang';if(ctx.groupSize>1&&ctx.index>0)return'Pengajuan sebelumnya';if(r.previous_request_id)return'Pengajuan ulang';return'Nomor paket'}
   function requestChainOrderId(r){const m=String(r?.request_id||'').match(/-(\d+)$/);return m?Number(m[1]):0}
-  function groupRequests(list){const items=(list||[]).filter(Boolean);if(!items.length)return[];const byId=new Map(items.map(r=>[String(r.request_id||''),r]));const childMap=new Map();items.forEach(r=>{const prev=String(r.previous_request_id||'').trim();if(!prev)return;const arr=childMap.get(prev)||[];arr.push(r);childMap.set(prev,arr)});const roots=[];items.forEach(r=>{const prev=String(r.previous_request_id||'').trim();if(!prev||!byId.has(prev))roots.push(r)});const seen=new Set(),groups=[];const walk=(node,bucket)=>{const id=String(node.request_id||'');if(!id||seen.has(id))return;seen.add(id);bucket.push(node);const children=(childMap.get(id)||[]).slice().sort((a,b)=>requestChainOrderId(a)-requestChainOrderId(b)||(new Date(a.created_at||a.updated_at||0)-new Date(b.created_at||b.updated_at||0)));children.forEach(child=>walk(child,bucket))};roots.sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)||requestChainOrderId(b)-requestChainOrderId(a));roots.forEach(root=>{const bucket=[];walk(root,bucket);if(bucket.length)groups.push(bucket)});items.forEach(r=>{const id=String(r.request_id||'');if(seen.has(id))return;groups.push([r]);seen.add(id)});return groups.map(bucket=>bucket.sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)||requestChainOrderId(b)-requestChainOrderId(a))).sort((a,b)=>new Date(b[0]?.updated_at||b[0]?.created_at||0)-new Date(a[0]?.updated_at||a[0]?.created_at||0)||requestChainOrderId(b[0])-requestChainOrderId(a[0]))}
+  function requestGroupSortTime_(r){return new Date(r?.updated_at||r?.created_at||0).getTime()||0}
+  function requestGroupKey_(r){return[String(r?.year||''),String(r?.kode_rup||'').trim(),String(r?.ppk_user_id||'').trim()||String(r?.opd||'').trim()].join('::')}
+  function requestGroupTitleTokens_(r){
+    const stop=new Set(['pengadaan','belanja','modal','paket','barang','jasa','pekerjaan','kegiatan','tahun','ta','dan','atau','untuk','pada','dengan','yang','dari','ke','di','ulang']);
+    const raw=String(requestTitle(r)||r?.nama_paket||'').toLowerCase().replace(/[^a-z0-9\s]/g,' ');
+    const tokens=raw.split(/\s+/).map(x=>x.trim()).filter(x=>x.length>=4&&!stop.has(x));
+    return Array.from(new Set(tokens));
+  }
+  function requestGroupLooksRelated_(a,b){
+    if(!a||!b)return false;
+    const ta=requestGroupTitleTokens_(a),tb=requestGroupTitleTokens_(b);
+    if(!ta.length||!tb.length)return false;
+    const shared=ta.filter(token=>tb.includes(token));
+    return shared.length>=2||ta.join(' ')===tb.join(' ');
+  }
+  function inferCancelledReapplyLinks_(items){
+    const inferred=new Map();
+    const usedParent=new Set();
+    const sorted=(items||[]).filter(Boolean).slice().sort((a,b)=>requestChainOrderId(a)-requestChainOrderId(b)||requestGroupSortTime_(a)-requestGroupSortTime_(b));
+    const isCancelled=r=>String(r?.status||'')==='BATAL'&&Boolean(String(r?.order_cancelled_at||'').trim());
+    sorted.forEach((current,index)=>{
+      if(String(current?.previous_request_id||'').trim())return;
+      const currentId=String(current?.request_id||'').trim();
+      const currentOrder=requestChainOrderId(current);
+      let best=null;
+      for(let i=index-1;i>=0;i--){
+        const candidate=sorted[i];
+        const candidateId=String(candidate?.request_id||'').trim();
+        if(!candidateId||candidateId===currentId||usedParent.has(candidateId))continue;
+        if(!isCancelled(candidate))continue;
+        if(requestGroupKey_(candidate)!==requestGroupKey_(current))continue;
+        const candidateOrder=requestChainOrderId(candidate);
+        if(candidateOrder&&currentOrder&&candidateOrder>=currentOrder)continue;
+        if(!requestGroupLooksRelated_(candidate,current))continue;
+        best=candidate;
+        break;
+      }
+      if(best){const bestId=String(best.request_id||'').trim();inferred.set(currentId,bestId);usedParent.add(bestId)}
+    });
+    return inferred;
+  }
+  function groupRequests(list){const items=(list||[]).filter(Boolean);if(!items.length)return[];const byId=new Map(items.map(r=>[String(r.request_id||''),r]));const inferredPrev=inferCancelledReapplyLinks_(items);const linkedPrev=r=>String(r.previous_request_id||'').trim()||String(inferredPrev.get(String(r.request_id||''))||'').trim();const childMap=new Map();items.forEach(r=>{const prev=linkedPrev(r);if(!prev)return;const arr=childMap.get(prev)||[];arr.push(r);childMap.set(prev,arr)});const roots=[];items.forEach(r=>{const prev=linkedPrev(r);if(!prev||!byId.has(prev))roots.push(r)});const seen=new Set(),groups=[];const walk=(node,bucket)=>{const id=String(node.request_id||'');if(!id||seen.has(id))return;seen.add(id);bucket.push(node);const children=(childMap.get(id)||[]).slice().sort((a,b)=>requestChainOrderId(a)-requestChainOrderId(b)||(requestGroupSortTime_(a)-requestGroupSortTime_(b)));children.forEach(child=>walk(child,bucket))};roots.sort((a,b)=>requestGroupSortTime_(b)-requestGroupSortTime_(a)||requestChainOrderId(b)-requestChainOrderId(a));roots.forEach(root=>{const bucket=[];walk(root,bucket);if(bucket.length)groups.push(bucket)});items.forEach(r=>{const id=String(r.request_id||'');if(seen.has(id))return;groups.push([r]);seen.add(id)});return groups.map(bucket=>bucket.sort((a,b)=>requestGroupSortTime_(b)-requestGroupSortTime_(a)||requestChainOrderId(b)-requestChainOrderId(a))).sort((a,b)=>requestGroupSortTime_(b[0])-requestGroupSortTime_(a[0])||requestChainOrderId(b[0])-requestChainOrderId(a[0]))}
   const visiblePackageCount=()=>groupRequests(state.requests).length;
   // Paging ringan: seluruh halaman memakai data yang sudah dibaca pada bootstrap.
   // Permohonan yang memiliki riwayat pengajuan ulang tetap dihitung satu grup.
@@ -602,7 +643,7 @@
   // Cukup periksa daftar yang sudah ada; backend tetap memvalidasi pengajuan ulang.
   function requestAlreadyReapplied_(id){return state.requests.some(r=>String(r.previous_request_id||'')===String(id||''));}
   function requestRow(r,ctx={}){const label=requestCodeLabel(r,ctx),canDeleteDraft=state.me?.role==='PPK'&&!r.pra_dpa&&['DRAFT','PERLU_KELENGKAPAN'].includes(String(r.status||'')),canReapply=state.me?.role==='PPK'&&String(r.ppk_user_id||'')===String(state.me.user_id||'')&&(r.status==='DITOLAK_KEPALA'||(r.status==='BATAL'&&Boolean(r.order_cancelled_at))),alreadyReapplied=canReapply&&requestAlreadyReapplied_(r.request_id);return `<article class="sel-request-card" data-attention="${r.attention?'unread':''}" data-status="${esc(r.status)}"><button type="button" class="sel-request" data-request-id="${esc(r.request_id)}"><div class="sel-request-code"><i class="sel-ta-badge ta-${esc(r.year||2026)}">TA ${esc(r.year||2026)}</i><small>${esc(label)}</small><code>${esc(r.request_id)}</code></div><div class="sel-request-copy"><b>${esc(requestTitle(r))}${r.attention?`<span class="sel-unread-pill" aria-label="${r.attention==='BARU'?'Permohonan baru belum dibaca':'Ada pembaruan belum dibaca'}">${r.attention==='BARU'?'Baru':'Ada pembaruan'}</span>`:''}</b><span class="sel-process-label ${requestSelectionProcess(r)==='NEGOSIASI'?'negotiation':requestSelectionProcess(r)==='PERSIAPAN'?'preparation':'competition'}">${esc(requestProcessLabel(r))}</span>${state.me?.role==='POKJA'&&r.assigned_pokja_id?`<span class="sel-request-pokja-label">${esc(namaPokjaRingkas2915_(r.assigned_pokja_id)||('Pokja '+String(r.assigned_pokja_id).slice(-6)))}</span>`:''}<span class="sel-request-year-line"><span>RUP ${esc(r.kode_rup)} · ${esc(r.metode_epurchasing||r.metode_pengadaan||'')}</span>${r.pra_dpa?'<i class="sel-pra-dpa-tag">Paket Manual</i>':''}</span></div><div class="sel-request-opd"><b>${esc(r.opd||'—')}</b><span>${esc(requestSubmissionLabel(r))}</span></div><div class="sel-money"><b>${fmtRp(r.pagu)}</b><span class="sel-money-hps">HPS: ${displayHps(r)>0?fmtRp(displayHps(r)):'—'}</span><span>${esc(r.jenis||'')}</span></div>${paketSelesaiTerbukti(r)?badge('SELESAI'):requestBadge(r)}</button>${canDeleteDraft?`<div class="sel-request-draft-actions"><button type="button" class="sel-request-delete-draft" data-delete-draft-request="${esc(r.request_id)}" aria-label="Hapus draft ${esc(r.request_id)}">Hapus Draft</button></div>`:''}${canReapply?`<div class="sel-request-reapply-actions">${alreadyReapplied?`<button type="button" class="sel-request-reapply-done" disabled>Sudah diajukan ulang</button>`:`<button type="button" class="sel-request-reapply-btn" data-reapply-list="${esc(r.request_id)}" aria-label="Ajukan ulang permohonan ${esc(r.request_id)}">Ajukan Ulang</button>`}</div>`:''}${requestPipeline(r)}</article>`}
-  function requestGroupHtml(group){const latest=group[0]||{},multi=group.length>1,key=String((latest.year||2026)+'_'+(latest.kode_rup||latest.request_id||'group')).replace(/[^A-Za-z0-9_-]/g,'_');if(!multi)return `<section class="sel-request-group">${requestRow(latest,{groupSize:1,index:0,isLatestInGroup:true})}</section>`;const previous=group.slice(1).map((r,index)=>requestRow(r,{groupSize:group.length,index:index+1,isLatestInGroup:false})).join('');return `<section class="sel-request-group grouped"><div class="sel-request-group-head"><div><b>${esc(requestTitle(latest))}</b><span>TA ${esc(latest.year||2026)} · RUP ${esc(latest.kode_rup||'—')} · ${nf.format(group.length)} pengajuan</span></div></div>${requestRow(latest,{groupSize:group.length,index:0,isLatestInGroup:true})}<div class="sel-request-group-footer"><button type="button" class="sel-ghost sel-request-history-toggle" data-toggle-request-history="${esc(key)}" aria-expanded="false">Lihat pengajuan sebelumnya (${group.length-1})</button></div><div class="sel-request-previous collapsed" data-request-history="${esc(key)}">${previous}</div></section>`}
+  function requestGroupHtml(group){const latest=group[0]||{},multi=group.length>1,key=String((latest.year||2026)+'_'+(latest.kode_rup||latest.request_id||'group')).replace(/[^A-Za-z0-9_-]/g,'_');if(!multi)return `<section class="sel-request-group">${requestRow(latest,{groupSize:1,index:0,isLatestInGroup:true})}</section>`;const previous=group.slice(1).map((r,index)=>requestRow(r,{groupSize:group.length,index:index+1,isLatestInGroup:false,groupedByHistory:true})).join('');return `<section class="sel-request-group grouped"><div class="sel-request-group-head"><div><b>${esc(requestTitle(latest))}</b><span>TA ${esc(latest.year||2026)} · RUP ${esc(latest.kode_rup||'—')} · ${nf.format(group.length)} pengajuan</span></div></div>${requestRow(latest,{groupSize:group.length,index:0,isLatestInGroup:true,groupedByHistory:true})}<div class="sel-request-group-footer"><button type="button" class="sel-ghost sel-request-history-toggle" data-toggle-request-history="${esc(key)}" aria-expanded="false">Lihat pengajuan sebelumnya (${group.length-1})</button></div><div class="sel-request-previous collapsed" data-request-history="${esc(key)}">${previous}</div></section>`}
   function rememberRequestOpds(rows){if(!['ADMIN','POKJA','KEPALA_UKPBJ'].includes(state.me?.role))return;const names=new Set([...(state.opdOptions||[]),...(rows||[]).map(r=>String(r.opd||'').trim()).filter(Boolean)]);state.opdOptions=[...names].sort((a,b)=>a.localeCompare(b,'id'));}
   // v28.86: dropdown OPD yang benar-benar terbuka saat diklik, tanpa API tambahan.
   // Pilih satu OPD atau ketik sebagian namanya. Opsi berasal dari permohonan yang
