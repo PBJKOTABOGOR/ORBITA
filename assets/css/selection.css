@@ -1677,3 +1677,8 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 /* v29.17 - Informasi wajib BA Kaji Ulang putaran berjalan. */
 .sel-kaji-ba-notice {display:block;margin-top:5px;color:#a24e13;font-weight:650;line-height:1.55;}
 .sel-kaji-ba-ready {display:block;margin-top:5px;color:#207552;font-weight:650;line-height:1.55;}
+
+/* v29.18: formulir pembatalan pesanan setelah handover, tanpa mengubah kartu lama. */
+.sel-cancel-order-desc{font-size:13px;line-height:1.65;color:#475569;margin:0 0 14px}
+.sel-cancel-order-confirm{display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.6;color:#334155;margin:12px 0}
+.sel-cancel-order-confirm input{flex:none;margin-top:4px}
