@@ -18,6 +18,7 @@
   const requestYearOptions=()=>[['ALL','Semua Tahun'],['2026','TA 2026'],['2027','TA 2027']];
   const yearFilterHtml=()=>`<label class="sel-year-filter"><span>Tahun Anggaran</span><select data-sel-year aria-label="Filter Tahun Anggaran">${requestYearOptions().map(([value,label])=>`<option value="${value}" ${state.filterYear===value?'selected':''}>${label}</option>`).join('')}</select></label>`;
   const state={skp:null,skpPeriod:{from:skpYear+'-01-01',to:skpYear+'-12-31'},skpError:'',skpExport:false,me:null,dashboard:null,requests:[],requestsLoading:false,detail:null,view:'dashboard',busy:false,admin:null,adminPanel:'manage',adminPokjaYear:defaultRequestYear,adminUserPage:1,adminUserPageSize:'10',requestPage:1,requestPageSize:'10',requestAllLoaded:false,pokjaPage:1,pokjaPageSize:'5',pokjaSearch:'',adminAuditLoaded:false,filterYear:'ALL',createYear:'',filterStatus:'',filterOpd:'',filterPokja:'',opdOptions:[],search:'',lastSync:0,syncing:false,syncVersion:'',create:null,sidebarCollapsed:false};
+  let detailUpdateGuide=null;
   const rupOptionCache=new Map(),rupOptionLoads=new Map();
   const ppkRevisionDrafts=new Map();
   const ppkHistoryCache=new Map();
@@ -34,6 +35,74 @@
   function ppkHistoryFromApi(items){return ppkHistoryFromRows((items||[]).map(r=>({...r,ppk_nama:r.ppk_nama||r.name,ppk_email:r.ppk_email||r.email,submitted_at:r.submitted_at||r.updated_at||new Date().toISOString()})));}
 
   function ppkRevisionDraftKey(r){return String(state.me?.user_id||'')+':'+String(r?.request_id||'');}
+
+  function detailGuideTime_(value){
+    if(value instanceof Date)return value.getTime();
+    if(typeof value==='number'&&Number.isFinite(value))return value;
+    const text=String(value||'').trim();
+    if(!text)return 0;
+    const timestamp=Date.parse(text);
+    return Number.isFinite(timestamp)?timestamp:0;
+  }
+  function detailGuideLatest_(items,pick){
+    let max=0;
+    (items||[]).forEach(item=>{const value=detailGuideTime_(pick(item));if(value>max)max=value;});
+    return max;
+  }
+  function detailGuideAreas_(detail){
+    const r=detail?.request||{},docs=Array.isArray(detail?.docs)?detail.docs:[],audit=Array.isArray(detail?.audit)?detail.audit:[],notes=Array.isArray(detail?.notes)?detail.notes:[];
+    const docTime=type=>detailGuideLatest_(docs.filter(d=>String(d.doc_type||'')===String(type)),d=>d.uploaded_at||d.created_at);
+    const prepDocTypes=new Set((detail?.docConfig||[]).map(x=>String(x.doc_type||'')));
+    ['SURAT_PERINTAH_POKJA','BA_KAJI_ULANG','SURAT_UNDANGAN_KAJI_ULANG'].forEach(type=>prepDocTypes.delete(type));
+    const prepDocTime=detailGuideLatest_(docs.filter(d=>prepDocTypes.has(String(d.doc_type||''))),d=>d.uploaded_at||d.created_at);
+    const auditTime=list=>detailGuideLatest_(audit.filter(a=>list.includes(String(a.action||''))),a=>a.created_at);
+    const noteTime=detailGuideLatest_(notes,n=>n.created_at);
+    const areas=[
+      {key:'ringkasan',label:'Ringkasan paket',time:detailGuideTime_(r.updated_at||r.created_at)},
+      {key:'penugasan',label:'Penugasan Pokja',time:Math.max(docTime('SURAT_PERINTAH_POKJA'),detailGuideTime_(r.sop_started_at||r.assigned_at))},
+      {key:'undangan',label:'Undangan Kaji Ulang',time:Math.max(docTime('SURAT_UNDANGAN_KAJI_ULANG'),auditTime(['KIRIM_UNDANGAN_KAJI']))},
+      {key:'kaji',label:'Kaji Ulang',time:Math.max(docTime('BA_KAJI_ULANG'),auditTime(['KAJI_ULANG_LANJUT','KAJI_ULANG_PERBAIKAN','RESUBMIT_KAJI_REVISION','SUBMIT_KAJI_DETAILS']),detailGuideTime_(r.kaji_ulang_date),noteTime)},
+      {key:'dokumen',label:'Dokumen Persiapan',time:prepDocTime},
+      {key:'rekap',label:'Rekap Permohonan OPD',time:Math.max(noteTime,detailGuideTime_(r.updated_at||r.created_at))},
+      {key:'mini',label:'Mini Kompetisi',time:auditTime(['MINI_TAYANG','MINI_PERUBAHAN','MINI_BATAL','MINI_GAGAL','MINI_EVALUASI','MINI_HANDOVER'])},
+      {key:'nego',label:'Negosiasi',time:auditTime(['NEGO_MULAI','NEGO_HASIL','NEGO_HANDOVER','NEGO_BATAL'])},
+      {key:'inaproc',label:'Progres INAPROC',time:auditTime(['START_INAPROC','COMPLETE_REQUEST','PPK_BATAL_PESANAN','ADMIN_BATAL_PESANAN'])}
+    ].filter(area=>area.time>0);
+    const specific=areas.filter(area=>area.key!=='ringkasan');
+    const latest=Math.max(...(specific.length?specific:areas).map(area=>area.time),0);
+    const cutoff=latest?latest-(5*60*1000):0;
+    const hits=(specific.length?specific:areas)
+      .filter(area=>!cutoff||area.time>=cutoff)
+      .sort((a,b)=>b.time-a.time||a.label.localeCompare(b.label,'id-ID'));
+    return (hits.length?hits:[{key:'ringkasan',label:'Ringkasan paket',time:detailGuideTime_(r.updated_at||r.created_at)||Date.now()}]).slice(0,3);
+  }
+  function setDetailUpdateGuide_(detail,summary){
+    if(String(summary?.attention||'')!=='UPDATE'||String(detail?.request?.request_id||'')!==String(summary?.request_id||'')){detailUpdateGuide=null;return;}
+    detailUpdateGuide={requestId:String(summary.request_id||''),targets:detailGuideAreas_(detail),scrolled:false};
+  }
+  function detailUpdateNoticeHtml(r){
+    if(!detailUpdateGuide||String(detailUpdateGuide.requestId||'')!==String(r?.request_id||''))return '';
+    const labels=(detailUpdateGuide.targets||[]).map(item=>item.label).filter(Boolean);
+    const summary=labels.length?labels.join(' · '):'Bagian terbaru';
+    return `<section class="sel-card sel-update-guide" data-update-guide><header><div><small>ADA PEMBARUAN</small><h4>Bagian terbaru sudah ditandai</h4><p>${esc(summary)}. Cek bagian yang diberi sorotan kuning agar perubahan terbaru langsung terlihat.</p></div></header></section>`;
+  }
+  function applyDetailUpdateGuide_(){
+    if(state.view!=='detail')return;
+    const guide=detailUpdateGuide,requestId=String(state.detail?.request?.request_id||'');
+    $$('[data-update-area]').forEach(el=>el.classList.remove('sel-update-target','sel-update-target-first'));
+    if(!guide||String(guide.requestId||'')!==requestId)return;
+    let first=null;
+    (guide.targets||[]).forEach((target,index)=>{
+      const el=$(`[data-update-area="${CSS.escape(target.key)}"]`);
+      if(!el)return;
+      el.classList.add('sel-update-target');
+      if(index===0){el.classList.add('sel-update-target-first');first=el;}
+    });
+    if(!guide.scrolled&&first){
+      guide.scrolled=true;
+      setTimeout(()=>{try{first.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});}catch(_){/* noop */}},120);
+    }
+  }
   const selectionBase='#pengelolaan-pbj';
   let competitionCategories=[];
   let productCategoryGroupsLoaded=false;
@@ -783,8 +852,8 @@
     if(index===6){const p=d.inaproc||r.inaproc_progress;title=r.status==='SELESAI'?'Paket selesai':'Menunggu penyelesaian';text=p?.state==='ready'?(p.completed===p.count?'Seluruh transaksi selesai.':`${p.completed} dari ${p.count} transaksi selesai.`):r.status==='SELESAI'?'Paket telah diselesaikan.':'Masih menunggu penyelesaian transaksi.';if(cur>=5)actions.push(['report','Lihat progres INAPROC']);actions.push(['history','Lihat riwayat']);}
     return {title,text,actions};
   }
-  function stagePanel(d){const index=inspectedStep??stepIndex(d.request),info=stageInfo(d,index);return `<section class="sel-stage-panel" id="selStagePanel" aria-live="polite"><div><small>TAHAP ${index+1} · ${esc(processStepName(d.request,index))}</small><h5>${esc(info.title)}</h5><p>${esc(info.text)}</p></div><div class="sel-stage-actions">${info.actions.map(([key,label])=>`<button type="button" class="sel-ghost" data-stage-action="${key}">${esc(label)}</button>`).join('')}</div></section>`}
-  function foldCard(title,meta,body,opts={}){const cls=opts.className?` ${opts.className}`:'',icon=opts.icon||'▾',open=opts.open!==false;return `<details class="sel-card sel-fold${cls}" ${open?'open':''}><summary><div><b>${esc(title)}</b>${meta?`<span>${meta}</span>`:''}</div><i aria-hidden="true">${icon}</i></summary><div class="sel-fold-body">${body}</div></details>`}
+  function stagePanel(d){const index=inspectedStep??stepIndex(d.request),info=stageInfo(d,index);return `<section class="sel-stage-panel" id="selStagePanel" data-update-area="tahapan" aria-live="polite"><div><small>TAHAP ${index+1} · ${esc(processStepName(d.request,index))}</small><h5>${esc(info.title)}</h5><p>${esc(info.text)}</p></div><div class="sel-stage-actions">${info.actions.map(([key,label])=>`<button type="button" class="sel-ghost" data-stage-action="${key}">${esc(label)}</button>`).join('')}</div></section>`}
+  function foldCard(title,meta,body,opts={}){const cls=opts.className?` ${opts.className}`:'',icon=opts.icon||'▾',open=opts.open!==false,attrs=opts.attrs?` ${opts.attrs}`:'';return `<details class="sel-card sel-fold${cls}" ${open?'open':''}${attrs}><summary><div><b>${esc(title)}</b>${meta?`<span>${meta}</span>`:''}</div><i aria-hidden="true">${icon}</i></summary><div class="sel-fold-body">${body}</div></details>`}
   function bindPipeline(){
     $$('[data-step-tip]').forEach(b=>b.addEventListener('click',()=>{inspectedStep=Number(b.dataset.stepTip);$$('[data-step-tip]').forEach(el=>{el.classList.toggle('inspecting',el===b);el.setAttribute('aria-pressed',String(el===b))});const panel=$('#selStagePanel');if(panel){panel.outerHTML=stagePanel(state.detail);bindStageActions()}}));bindStageActions();
   }
@@ -828,7 +897,7 @@
     const upload=canUpload(d.request),review=canReview(d.request)&&!isKajiRequest(d.request),cur=stepIndex(d.request);
     const fields=(d.docConfig||[]).filter(c=>c.doc_type!=='SURAT_PERINTAH_POKJA'&&c.doc_type!=='BA_KAJI_ULANG'&&((isKajiRequest(d.request)||Boolean(d.request.ppk_email&&Number(d.request.hps_alokasi)>0))||!['SK_PPK','DPA_ANGGARAN','SCREENSHOT_RUP'].includes(c.doc_type)));
     const files=fields.map(c=>{const doc=currentDoc(d,c.doc_type),up=docUploadState(d.request.request_id,c.doc_type),replaceOnly=['DRAFT','PERLU_KELENGKAPAN'].includes(String(d.request.status||''));const text=up?.active?(up.text||`Mengunggah ${Math.max(1,Number(up.progress)||1)}%`):up?.failed?'Upload ulang':doc?(replaceOnly?'Upload ulang':'Unggah revisi'):'Unggah';const cls=`sel-upload${up?.active?' uploading':''}${up?.failed?' upload-failed':''}`,style=up?.active?` style="--upload-progress:${Math.max(1,Math.min(100,Math.round(Number(up.progress)||1)))}%"`:'';return `<article class="sel-doc"><div class="sel-doc-title"><b>${esc(c.label)} ${d.request.status!=='PERLU_PERBAIKAN_PPK'&&String(c.required).toLowerCase()!=='false'?'<sup>*</sup>':''}</b><span>${doc?`${esc(doc.file_name)} · v${doc.version} · ${dateOnly(doc.uploaded_at)}`:'Belum diunggah'}</span></div><div class="sel-doc-version">${doc?`<a href="${esc(doc.drive_url)}" target="_blank" rel="noopener">Buka dokumen ↗</a>`:'—'}</div><div class="sel-doc-actions">${upload?`<label class="${cls}"${style}>${esc(text)}<input type="file" data-doc-upload="${esc(c.doc_type)}" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" ${up?.active?'disabled':''}></label>`:''}</div></article>`}).join('');
-    return `${foldCard('Dokumen Persiapan',`${fields.length} dokumen`,`<div class="sel-docs">${files}</div>`,{open:cur<=3||upload||d.request.status==='PERLU_PERBAIKAN_PPK'})}${review||isKajiRequest(d.request)?'':reviewPanelHtml(d)}`;
+    return `${foldCard('Dokumen Persiapan',`${fields.length} dokumen`,`<div class="sel-docs">${files}</div>`,{open:cur<=3||upload||d.request.status==='PERLU_PERBAIKAN_PPK',attrs:'data-update-area="dokumen"'})}${review||isKajiRequest(d.request)?'':reviewPanelHtml(d)}`;
   }
 
   function documentHistoryHtml(d){
@@ -923,7 +992,7 @@
   }
   function historyRequestBlock(item,current=false){const r=item.request||{},reapplication=Boolean(r.previous_request_id),rejected=r.status==='DITOLAK_KEPALA';const label=current?(reapplication?'PENGAJUAN ULANG · SEDANG BERJALAN':'PENGAJUAN SAAT INI'):(reapplication?'PENGAJUAN ULANG SEBELUMNYA':'PENGAJUAN SEBELUMNYA');const status=rejected?'Ditolak':statusLabel[r.status]||r.status||'';const toggle=current?`<button type="button" class="sel-history-toggle sel-history-current-toggle" data-toggle-current-history aria-expanded="true">Sembunyikan</button>`:'';const statusChip=current?'':`<span class="sel-history-request-status${rejected?' rejected':''}">${esc(status)}</span>`;return `<section class="sel-history-request${rejected?' rejected':''}${current?' current':''}"${current?' data-current-history':''}><div class="sel-history-request-head"><div><small>${esc(label)}</small><b>${esc(r.request_id||'')}</b></div><div class="sel-history-request-head-actions">${statusChip}${toggle}</div></div><div class="sel-history-request-body"><div class="sel-timeline">${auditTimelineHtml(item,{reapplication})}</div></div></section>`}
   function auditHtml(d){if(d.loading)return'';const current=d.audit||[],previous=Array.isArray(d.previousHistory)?d.previousHistory:[],allCount=current.length+previous.reduce((n,x)=>n+(x.audit||[]).length,0),reapplication=Boolean(d.request?.previous_request_id);let body='';if(previous.length){body=`<div class="sel-history-chain">${historyRequestBlock({request:d.request,audit:current,docs:d.docs||[]},true)}<div class="sel-history-previous-toggle-wrap"><button type="button" class="sel-ghost" data-toggle-previous-history aria-expanded="false">Lihat pengajuan sebelumnya (${previous.length})</button></div><div class="sel-history-previous collapsed" data-previous-history>${previous.slice().reverse().map(x=>historyRequestBlock(x,false)).join('')}</div></div>`}else body=`<div class="sel-timeline">${auditTimelineHtml({audit:current,docs:d.docs||[]},{reapplication})}</div>`;const specialDocs=(d.docs||[]).filter(x=>['SURAT_PENYAMPAIAN_HASIL','SURAT_UNDANGAN_KAJI_ULANG'].includes(String(x.doc_type))&&String(x.is_current).toLowerCase()!=='false');const docHistory=specialDocs.length?`<details class="sel-history-documents"><summary><b>Dokumen terkait</b><span>${specialDocs.length} surat</span><span class="sel-history-doc-arrow" aria-hidden="true">⌄</span></summary><div class="sel-history-doc-list">${specialDocs.map(x=>`<div class="sel-history-doc-row"><span>${esc(docTypeText(x.doc_type))}<small>${esc(x.file_name)}</small></span><a href="${esc(x.drive_url)}" target="_blank" rel="noopener">Lihat surat ↗</a></div>`).join('')}</div></details>`:'';const notesInline=historyNotesInlineHtml(d);const seriesCount=previous.length+1;return `<section class="sel-card sel-history collapsed" id="selHistory"><header><div><b>Riwayat Paket</b><span>${allCount} aktivitas${previous.length?' · '+seriesCount+' pengajuan':''}</span></div><button type="button" class="sel-history-toggle" data-toggle-history aria-expanded="false">Tampilkan</button></header><div class="sel-history-body">${docHistory}${body}${notesInline}</div></section>`}
-  function assignmentOrderHtml(d){if(!assignmentOpen||!canSeeOrder()||d.loading)return '';const r=d.request,doc=currentDoc(d,'SURAT_PERINTAH_POKJA');if(!doc&&!r.assigned_at&&!r.sop_started_at)return'';return `<section class="sel-card sel-assignment-order"><header><b>Penugasan Pokja</b><span>${r.sop_started_at||r.assigned_at?`${r.sop_started_at?'SOP mulai '+dt(r.sop_started_at)+' WIB':'Penugasan lama · '+dt(r.assigned_at)+' WIB'}`:''}</span></header><div class="sel-assignment-row"><div><small>SURAT PERINTAH</small><b>${doc?esc(doc.file_name):'Belum tersedia'}</b></div>${doc?`<a class="sel-ghost sel-doc-link" href="${esc(doc.drive_url)}" target="_blank" rel="noopener">Buka surat ↗</a>`:''}</div></section>`}
+  function assignmentOrderHtml(d){if(!assignmentOpen||!canSeeOrder()||d.loading)return '';const r=d.request,doc=currentDoc(d,'SURAT_PERINTAH_POKJA');if(!doc&&!r.assigned_at&&!r.sop_started_at)return'';return `<section class="sel-card sel-assignment-order" data-update-area="penugasan"><header><b>Penugasan Pokja</b><span>${r.sop_started_at||r.assigned_at?`${r.sop_started_at?'SOP mulai '+dt(r.sop_started_at)+' WIB':'Penugasan lama · '+dt(r.assigned_at)+' WIB'}`:''}</span></header><div class="sel-assignment-row"><div><small>SURAT PERINTAH</small><b>${doc?esc(doc.file_name):'Belum tersedia'}</b></div>${doc?`<a class="sel-ghost sel-doc-link" href="${esc(doc.drive_url)}" target="_blank" rel="noopener">Buka surat ↗</a>`:''}</div></section>`}
   function reportStatusHtml(code,shipment=false){
     const labels=shipment?{DRAFT:'Belum diproses',PROCESSING:'Sedang diproses',SHIPPING:'Dalam pengiriman',DELIVERED:'Sudah dikirim',BUYER_CONFIRMED:'Dikonfirmasi pembeli',COMPLETED:'Pengiriman selesai'}:{ON_PROCESS:'Sedang berjalan',ON_ADDENDUM:'Proses adendum',PAYMENT_OUTSIDE_SYSTEM:'Pembayaran di luar sistem',COMPLETED:'Selesai'};
     const done=shipment?code==='COMPLETED':['PAYMENT_OUTSIDE_SYSTEM','COMPLETED'].includes(code);
@@ -934,9 +1003,9 @@
     const p=d.inaproc||d.request.inaproc_progress||{state:'empty',message:'Belum ada transaksi.'},r=d.request;
     const adminButton=state.me?.role==='ADMIN'?'<button type="button" class="sel-primary" data-admin-inaproc-bind>Atur Transaksi</button>':'';
     const head=`<header><div><b>Progres INAPROC</b><span>RUP ${esc(r.kode_rup)}${r.year?' · '+esc(r.year):''} · khusus transaksi permohonan ini</span></div><div class="sel-report-buttons">${adminButton}<button type="button" class="sel-ghost" data-report-refresh>Perbarui</button></div></header>`;
-    if(p.state!=='ready')return `<section class="sel-card sel-inaproc-report" id="selInaprocReport">${head}<p class="sel-report-message" role="status">${esc(p.message||'Belum ada transaksi.')}</p></section>`;
+    if(p.state!=='ready')return `<section class="sel-card sel-inaproc-report" id="selInaprocReport" data-update-area="inaproc">${head}<p class="sel-report-message" role="status">${esc(p.message||'Belum ada transaksi.')}</p></section>`;
     const count=Number(p.count)||0,done=Number(p.completed)||0,finished=count>0&&done===count,stage=finished?6:5,percent=stage/6*100;
-    return `<section class="sel-card sel-inaproc-report" id="selInaprocReport">${head}<div class="sel-report-summary"><div><b>${finished?'Selesai':'Sedang Berjalan'}</b><span>${count-done} berjalan · ${done} selesai</span></div><div><span>Total transaksi</span><b>${esc(new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:2}).format(p.total||0))}</b>${p.missing_values?'<small>Beberapa nilai belum tersedia.</small>':''}</div></div><div class="sel-report-meter ${finished?'finished':'running'}" role="progressbar" aria-label="Tahapan paket" aria-valuemin="1" aria-valuemax="6" aria-valuenow="${stage}" aria-valuetext="Tahap ${stage} dari 6"><span style="width:${percent}%"></span></div>${p.missing_source?`<p class="sel-inaproc-warning">${p.missing_source} transaksi masih tersimpan dari penetapan Admin, tetapi belum ditemukan pada pembaruan Report. Status terbarunya belum bisa dipastikan. Penetapan tidak dihapus.</p>`:''}<div class="sel-report-table-wrap" tabindex="0" aria-label="Rincian transaksi INAPROC"><table class="sel-report-table"><thead><tr><th scope="col">Transaksi</th><th scope="col">Tanggal pesanan</th><th scope="col">Nilai</th><th scope="col">Pengiriman</th><th scope="col">Status proses</th></tr></thead><tbody>${(p.transactions||[]).map((t,i)=>`<tr><td><b>${esc(t.rup_name||r.nama_paket)}</b><small>Transaksi ${i+1}${t.source_available===false?' · Data penetapan tersimpan':''}</small></td><td>${esc(dateOnly(t.order_date))}</td><td class="sel-report-amount">${t.total==null?'—':esc(new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:2}).format(t.total))}</td><td>${reportStatusHtml(t.shipment_status,true)}</td><td>${reportStatusHtml(t.status)}</td></tr>`).join('')}</tbody></table></div></section>`;
+    return `<section class="sel-card sel-inaproc-report" id="selInaprocReport" data-update-area="inaproc">${head}<div class="sel-report-summary"><div><b>${finished?'Selesai':'Sedang Berjalan'}</b><span>${count-done} berjalan · ${done} selesai</span></div><div><span>Total transaksi</span><b>${esc(new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:2}).format(p.total||0))}</b>${p.missing_values?'<small>Beberapa nilai belum tersedia.</small>':''}</div></div><div class="sel-report-meter ${finished?'finished':'running'}" role="progressbar" aria-label="Tahapan paket" aria-valuemin="1" aria-valuemax="6" aria-valuenow="${stage}" aria-valuetext="Tahap ${stage} dari 6"><span style="width:${percent}%"></span></div>${p.missing_source?`<p class="sel-inaproc-warning">${p.missing_source} transaksi masih tersimpan dari penetapan Admin, tetapi belum ditemukan pada pembaruan Report. Status terbarunya belum bisa dipastikan. Penetapan tidak dihapus.</p>`:''}<div class="sel-report-table-wrap" tabindex="0" aria-label="Rincian transaksi INAPROC"><table class="sel-report-table"><thead><tr><th scope="col">Transaksi</th><th scope="col">Tanggal pesanan</th><th scope="col">Nilai</th><th scope="col">Pengiriman</th><th scope="col">Status proses</th></tr></thead><tbody>${(p.transactions||[]).map((t,i)=>`<tr><td><b>${esc(t.rup_name||r.nama_paket)}</b><small>Transaksi ${i+1}${t.source_available===false?' · Data penetapan tersimpan':''}</small></td><td>${esc(dateOnly(t.order_date))}</td><td class="sel-report-amount">${t.total==null?'—':esc(new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:2}).format(t.total))}</td><td>${reportStatusHtml(t.shipment_status,true)}</td><td>${reportStatusHtml(t.status)}</td></tr>`).join('')}</tbody></table></div></section>`;
   }
 
   // Pemilihan jalur handover adalah status UI sementara; belum mengubah data di Sheet.
@@ -958,7 +1027,7 @@
     const helper=preparing?`<p class="sel-mini-field-help">Dokumen lengkap ${uploaded} dari ${types.length}. PDF maksimal 10 MB. <a href="https://bit.ly/4i4j4fb" target="_blank" rel="noopener noreferrer">Template Dokumen Negosiasi ↗</a></p>`:'';
     const buttons=pokja&&pending?(preparing?`<div class="sel-mini-buttons"><button type="button" class="sel-ghost" data-nego-action="BACK_TO_CHOICES">Kembali</button><button type="button" class="sel-primary" data-nego-action="HANDOVER" ${!complete?'disabled title="Lengkapi seluruh dokumen wajib terlebih dahulu"':''}>Kirim ke PPK</button></div>`:`<div class="sel-mini-buttons"><button type="button" class="sel-danger" data-nego-action="BATAL">Batalkan Negosiasi</button><button type="button" class="sel-primary" data-nego-action="PREPARE_HANDOVER">Handover ke PPK</button></div>`):'';
     const reminder=handover?`<p class="sel-mini-reminder"><b>Pengingat PPK:</b> Hasil pemilihan sudah disampaikan. Mohon segera buat Surat Pesanan di katalog.inaproc.id paling lambat 3 hari kerja sejak hari ini agar paket tidak terlambat diproses.</p>`:'';
-    return `<section class="sel-card sel-mini-workflow" id="selNegoWorkflow"><header><div><small>NEGOSIASI</small><h4>${handover?'Handover ke PPK':preparing?'Dokumen Handover ke PPK':'Hasil Negosiasi'}</h4><p>${esc(intro)}</p></div></header>${showDocs?`<div class="sel-mini-documents">${docs}</div>`:''}${helper}${reminder}${buttons}</section>`;
+    return `<section class="sel-card sel-mini-workflow" id="selNegoWorkflow" data-update-area="nego"><header><div><small>NEGOSIASI</small><h4>${handover?'Handover ke PPK':preparing?'Dokumen Handover ke PPK':'Hasil Negosiasi'}</h4><p>${esc(intro)}</p></div></header>${showDocs?`<div class="sel-mini-documents">${docs}</div>`:''}${helper}${reminder}${buttons}</section>`;
   }
 
   const miniDocNames={BA_HASIL_REVIU:'Dokumen Persiapan Pengadaan',SURAT_PENYAMPAIAN_HASIL:'Surat Penyampaian Hasil Pemilihan',BA_PERSETUJUAN_POKJA:'Berita Acara Persetujuan Pokja',BA_PERSETUJUAN:'Berita Acara Persetujuan Perubahan Kompetisi',BA_PEMBATALAN:'Berita Acara Pembatalan Kompetisi',BA_HASIL_EVALUASI:'Berita Acara Hasil Evaluasi Mini Kompetisi',SURAT_PENETAPAN_PA_KPA:'Surat Penetapan Pemenang PA/KPA'};
@@ -981,7 +1050,7 @@
     const title=review?'Dokumen hasil reviu':failed?'Kompetisi gagal':stage==='HANDOVER'?'Handover ke PPK':miniPhaseLabel(r)||'Mini Kompetisi';
     const intro=pokja?(review?'Unggah BA Hasil Reviu sebelum menyelesaikan reviu.':pending?'Lakukan penayangan di INAPROC terlebih dahulu, kemudian catat hasilnya di ORBITA.':tayang?'Catat perubahan, hasil evaluasi, atau keputusan lainnya.':evalStage?'Setelah pemenang ditetapkan di INAPROC, unggah dokumen hasil evaluasi sebelum handover.':failed?'Menunggu perbaikan dokumen dari PPK.':handover?'Paket sudah diserahkan ke PPK. Progres Surat Pesanan mengikuti data INAPROC.':''):(pending?'Menunggu penayangan Mini Kompetisi.':tayang?'Mini Kompetisi sedang ditayangkan. Pantau perkembangan paket.':evalStage?'Menunggu dokumen hasil evaluasi dan penyampaian hasil pemilihan.':failed?'Periksa catatan kegagalan. PPK dapat memperbaiki dokumen persiapan dan mengirim kembali kepada Pokja.':handover?'Paket sudah diserahkan kepada PPK. Progres Surat Pesanan mengikuti data INAPROC.':'');
     const reminder=handover?`<p class="sel-mini-reminder"><b>Pengingat PPK:</b> Hasil pemilihan sudah disampaikan. Mohon segera buat Surat Pesanan di katalog.inaproc.id paling lambat 3 hari kerja sejak hari ini agar paket tidak terlambat diproses.</p>`:'';
-    return `<section class="sel-card sel-mini-workflow" id="selMiniWorkflow"><header><div><small>MINI KOMPETISI</small><h4>${esc(title)}</h4><p>${esc(intro)}</p></div></header>${!failed&&documents?`<div class="sel-mini-documents">${documents}</div>`:''}${tayang&&pokja?`<p class="sel-mini-field-help">Jika masih ada penawaran, perubahan di INAPROC terbatas pada RUP, jadwal, dan penyelesaian pekerjaan. Periksa ketentuan tambahan waktu penawaran sebelum menyimpan perubahan.</p>`:''}${decisions}${reminder}${actions?`<div class="sel-mini-buttons">${actions}</div>`:''}</section>`;
+    return `<section class="sel-card sel-mini-workflow" id="selMiniWorkflow" data-update-area="mini"><header><div><small>MINI KOMPETISI</small><h4>${esc(title)}</h4><p>${esc(intro)}</p></div></header>${!failed&&documents?`<div class="sel-mini-documents">${documents}</div>`:''}${tayang&&pokja?`<p class="sel-mini-field-help">Jika masih ada penawaran, perubahan di INAPROC terbatas pada RUP, jadwal, dan penyelesaian pekerjaan. Periksa ketentuan tambahan waktu penawaran sebelum menyimpan perubahan.</p>`:''}${decisions}${reminder}${actions?`<div class="sel-mini-buttons">${actions}</div>`:''}</section>`;
   }
   const miniDecisionState=new Map();
   const opdRecapOpen=new Map();
@@ -1042,7 +1111,7 @@
     if(!active&&!old)return '';
     const link=old?`<article class="sel-mini-document sel-invite-sent"><div><b>Surat Undangan Kaji Ulang</b><small>${esc(old.file_name)}</small></div><div class="sel-mini-document-actions"><a href="${esc(old.drive_url)}" target="_blank" rel="noopener">Lihat surat ↗</a></div></article>`:'';
     const form=canSend?`<div class="sel-invite-form"><div class="sel-invite-grid"><label class="sel-field"><span>MULAI *</span><input type="datetime-local" id="selInviteStart" required></label><label class="sel-field"><span>SELESAI *</span><input type="datetime-local" id="selInviteEnd" required></label></div><div class="sel-invite-grid"><label class="sel-field"><span>MEKANISME *</span><select id="selInviteMethod"><option value="OFFLINE">Offline</option><option value="ONLINE">Online</option></select></label><label class="sel-field"><span id="selInvitePlaceLabel">TEMPAT *</span><input id="selInvitePlace" maxlength="1000" placeholder="Contoh: Ruang Rapat Bagian PBJ Setda Kota Bogor" required></label></div><label class="sel-field"><span>YANG HARUS DISEDIAKAN *</span><textarea id="selInviteProvided" maxlength="1000" rows="2" required placeholder="Contoh: KAK, HPS, Rancangan Kontrak">KAK, HPS, Rancangan Kontrak</textarea></label><label class="sel-field"><span>YANG HARUS HADIR *</span><input id="selInviteAttendees" maxlength="1000" value="PPK dan/atau Tim Teknis" required></label><label class="sel-field"><span>LAMPIRAN (OPSIONAL)</span><input id="selInviteAttachment" maxlength="1000" placeholder="Kosongkan jika tidak ada"></label><div class="sel-invite-actions"><small>Surat dibuat otomatis dan masuk ke email PPK setelah diproses pengirim.</small><button type="button" class="sel-primary" data-send-kaji-invite>Kirim Undangan</button></div></div>`:'';
-    return `<details class="sel-card sel-fold sel-invite" ${canSend&&!old?'open':''}><summary><div><b>Undangan Kaji Ulang</b><span>${old?(canSend?'Perbaikan diterima · Undangan baru dapat dikirim':'Sudah dikirim'):active?'Undang PPK sebelum Kaji Ulang':''}</span></div><i aria-hidden="true">▾</i></summary><div class="sel-fold-body">${link}${old&&active&&!canSend?'<p class="sel-invite-locked">Undangan sudah dikirim. Undangan baru tersedia jika hasil Kaji Ulang dikembalikan ke PPK dan PPK telah mengirim perbaikannya ke Pokja.</p>':''}${form}</div></details>`;
+    return `<details class="sel-card sel-fold sel-invite" data-update-area="undangan" ${canSend&&!old?'open':''}><summary><div><b>Undangan Kaji Ulang</b><span>${old?(canSend?'Perbaikan diterima · Undangan baru dapat dikirim':'Sudah dikirim'):active?'Undang PPK sebelum Kaji Ulang':''}</span></div><i aria-hidden="true">▾</i></summary><div class="sel-fold-body">${link}${old&&active&&!canSend?'<p class="sel-invite-locked">Undangan sudah dikirim. Undangan baru tersedia jika hasil Kaji Ulang dikembalikan ke PPK dan PPK telah mengirim perbaikannya ke Pokja.</p>':''}${form}</div></details>`;
   }
   function bindKajiInvitation(){
     const method=$('#selInviteMethod');method?.addEventListener('change',()=>{const online=method.value==='ONLINE',el=$('#selInvitePlaceLabel'),input=$('#selInvitePlace');if(el)el.textContent=online?'TAUTAN RAPAT *':'TEMPAT *';if(input)input.placeholder=online?'Contoh: https://meet.google.com/...':'Contoh: Ruang Rapat Bagian PBJ Setda Kota Bogor';});
@@ -1103,7 +1172,7 @@
     const fields=active?`<div class="sel-kaji-form">${note?`<div class="sel-ppk-note"><small>CATATAN PPK UNTUK POKJA</small><p>${esc(note.note)}</p></div>`:''}<label class="sel-field"><span>TANGGAL KAJI ULANG *</span><input type="date" id="selKajiDate" value="${esc(draft.date||r.kaji_ulang_date||jakartaDay())}"></label><div class="sel-review-choices"><button type="button" class="sel-review-choice ${draft.decision==='LANJUT'?'selected':''}" data-kaji-choice="LANJUT"><span class="sel-review-choice-mark">✓</span><span><b>Sesuai</b><small>Tetapkan proses pemilihan</small></span></button><button type="button" class="sel-review-choice ${draft.decision==='PERBAIKAN'?'selected':''}" data-kaji-choice="PERBAIKAN"><span class="sel-review-choice-mark">!</span><span><b>Tidak Sesuai</b><small>Kembalikan ke PPK</small></span></button></div><div data-kaji-method ${draft.decision==='LANJUT'?'':'hidden'}><label class="sel-field"><span>PROSES PEMILIHAN *</span><select id="selKajiMethod"><option value="">Pilih proses pemilihan</option>${option('NEGOSIASI','Negosiasi',draft.method||'')}${option('MINI_KOMPETISI_NON_CONSTRUCTION','Mini Kompetisi (Barang/Jasa Lainnya)',draft.method||'')}${option('MINI_KOMPETISI_CONSTRUCTION','Mini Kompetisi (Pekerjaan Konstruksi)',draft.method||'')}</select></label></div><label class="sel-field"><span>CATATAN ${draft.decision==='PERBAIKAN'?'*':''}</span><textarea id="selKajiNote" rows="3" maxlength="2000" placeholder="Catatan hasil Kaji Ulang">${esc(draft.note||'')}</textarea></label>`:'';
     const row=`<article class="sel-mini-document"><div><b>BA Hasil Reviu Kaji Ulang ${active?'*':''}</b><small>${esc(doc?.file_name||'Belum diunggah')}</small>${active&&needsKajiFile?`<small class="sel-kaji-ba-notice">${doc?'BA sebelumnya belum berlaku untuk putaran '+putaran+'. ':''}Unggah BA Hasil Kaji Ulang putaran ${putaran} terlebih dahulu, kemudian simpan hasilnya.</small>`:''}${active&&!needsKajiFile?`<small class="sel-kaji-ba-ready">BA putaran ${putaran} sudah diterima.</small>`:''}</div><div class="sel-mini-document-actions">${doc?`<a href="${esc(doc.drive_url)}" target="_blank" rel="noopener">Lihat dokumen ↗</a>`:''}${active?`<label class="sel-upload ${up?.active?'uploading':''}${up?.failed?' upload-failed':''}" ${up?.active?`style="--upload-progress:${Math.max(1,Math.min(100,Math.round(Number(up.progress)||1)))}%"`:''}>${esc(up?.active?up.text||'Mengunggah…':up?.failed?'Upload ulang':!doc?'Unggah':needsKajiFile?'Unggah BA putaran '+putaran:'Ganti file')}<input type="file" data-kaji-doc accept=".pdf,.doc,.docx" ${up?.active?'disabled':''}></label>`:''}</div></article>`;
     const panel=`<section class="sel-kaji-panel" id="selKajiPanel"><header><div>${active?'<small>KAJI ULANG</small>':''}<h4>${active?'Hasil Kaji Ulang Dokumen Persiapan':'Hasil Kaji Ulang'}</h4>${!active?`<p>${esc(r.kaji_ulang_result==='LANJUT'?'Lanjut ke '+requestProcessLabel(r):r.kaji_ulang_result==='PERBAIKAN'?'Dikembalikan ke PPK':'')} · ${esc(dateOnly(r.kaji_ulang_date))}</p>`:''}</div></header>${fields}<div class="sel-mini-documents">${row}</div>${active?`<div class="sel-kaji-bottom"><div class="sel-kaji-mini-path" data-kaji-mini-path ${draft.decision==='LANJUT'&&(draft.method||'').startsWith('MINI_KOMPETISI')?'':'hidden'}><span>SELANJUTNYA</span><label><input type="radio" name="selKajiMiniPath" value="PPK" disabled aria-disabled="true"><b>Minta PPK Lengkapi Detail</b><small>Menu ini masih dalam pengembangan.</small></label><label><input type="radio" name="selKajiMiniPath" value="LANGSUNG" checked><b>Langsung ke Penayangan</b><small>Lewati pengisian detail PPK. Pokja melanjutkan proses di INAPROC.</small></label></div><div class="sel-mini-buttons">${needsKajiFile?`<button type="button" class="sel-primary" data-kaji-upload-needed ${up?.active?'disabled':''}>Unggah BA Putaran ${putaran}</button>`:`<button type="button" class="sel-primary" data-save-kaji ${up?.active?'disabled':''}>Simpan Hasil Kaji Ulang</button>`}</div></div>`:''}</section>`;
-    return foldCard('Kaji Ulang',active?'Periksa lalu simpan hasil':'Hasil terakhir',panel,{className:'sel-kaji-wrap',open:active||cur<=3||r.status==='PERLU_PERBAIKAN_PPK'});
+    return foldCard('Kaji Ulang',active?'Periksa lalu simpan hasil':'Hasil terakhir',panel,{className:'sel-kaji-wrap',open:active||cur<=3||r.status==='PERLU_PERBAIKAN_PPK',attrs:'data-update-area="kaji"'});
   }
   function postKajiDetailHtml(d){
     const r=d.request;if(!isKajiRequest(r)||r.status!=='PERLU_DETAIL_PPK')return '';
@@ -1125,7 +1194,7 @@
     // Hanya role internal yang diberi tautan, PPK/OPD dan role lain tidak melihatnya.
     const orderDoc=canSeeOrder()?currentDoc(d,'SURAT_PERINTAH_POKJA'):null;
     const orderUrl=(()=>{try{const u=new URL(String(orderDoc?.drive_url||''));return u.protocol==='https:'&&['drive.google.com','docs.google.com'].includes(u.hostname)?u.href:'';}catch(_){return '';}})();
-    return `<section class="sel-detail-hero">
+    return `<section class="sel-detail-hero" data-update-area="ringkasan">
       <div class="sel-detail-overview">
         <small>${esc(r.metode_epurchasing||r.metode_pengadaan||'PEMILIHAN')} · TA ${esc(r.year||2026)}</small>
         <h4>${esc(requestTitle(r))}</h4>
@@ -1175,6 +1244,7 @@
         +(['SIAP_PROSES_INAPROC','PROSES_INAPROC','SELESAI'].includes(r.status)?workflow+progress:'');
     return `<div class="sel-head"><div><small>DETAIL PERMOHONAN</small><h3>${esc(r.request_id)}</h3><p>RUP ${esc(r.kode_rup)} · Reviu ${esc(r.current_round)}</p></div><div class="sel-head-actions"><span class="sel-detail-process ${requestSelectionProcess(r)==='NEGOSIASI'?'negotiation':requestSelectionProcess(r)==='PERSIAPAN'?'preparation':'competition'}">${esc(requestProcessLabel(r))}</span><button class="sel-ghost" type="button" data-back-requests>← Daftar Permohonan</button>${requestBadge(r)}</div></div><div class="sel-detail">
       ${detailHeroHtml(d)}
+      ${detailUpdateNoticeHtml(r)}
       ${r.previous_request_id?`<p class="sel-reapply-reference">Paket ini diajukan ulang dari ${esc(r.previous_request_id)}</p>`:''}
       ${stepper(r)}${stagePanel(d)}${canCancelOrder2919_(r)?roleActions(d):''}${praDpaCompletionHtml(d)}${activeSection}
       ${opdRecapHtml(d)}
@@ -1276,7 +1346,7 @@
     const h=host();if(!h)return;backgroundRenderPending=false;
     if(!state.me){h.innerHTML=loginHtml();bindLogin();return}
     let content=state.view==='create-process'?createProcessHtml():state.view==='create-kind'?createKindHtml():state.view==='create-form'?createFormHtml():state.view==='skp'&&state.me.role==='POKJA'?skpHtml():state.view==='requests'?requestsHtml():state.view==='detail'&&state.detail?detailHtml(state.detail):state.view==='admin'&&state.me.role==='ADMIN'?adminHtml():dashboardHtml();
-    h.innerHTML=appShell(layout(content));bindApp();scheduleMissingHps_();if(state.view==='create-process')bindCreateProcess();if(state.view==='create-kind')bindCreateKind();if(state.view==='create-form')bindCreateForm();
+    h.innerHTML=appShell(layout(content));bindApp();applyDetailUpdateGuide_();scheduleMissingHps_();if(state.view==='create-process')bindCreateProcess();if(state.view==='create-kind')bindCreateKind();if(state.view==='create-form')bindCreateForm();
   }
 
   function bindLogin(){$('[data-open-portal]')?.addEventListener('click',()=>window.TRAXPBJ_SESSION?.open())}
@@ -1442,8 +1512,9 @@
   async function openDetail(id,step=null,{push=true}={}){
     const nav=++navigationVersion,rev=writeVersion();inspectedStep=step;assignmentOpen=false;pendingDetail=null;
     const summary=state.requests.find(x=>x.request_id===id),cached=cachedDetail(id);
+    if(String(summary?.attention||'')!=='UPDATE')detailUpdateGuide=null;
     state.view='detail';state.create=null;if(push)createRoute('permohonan/detail/'+encodeURIComponent(id));state.detail=cached?withPokja(cached):{request:summary||{request_id:id},docs:[],reviews:[],notes:[],audit:[],docConfig:[],pokja:state.dashboard?.pokja||[],loading:true};render();
-    try{const key=detailKey(id),next=detailPrefetchLoads.has(key)?await detailPrefetchLoads.get(key):await prefetchDetail(id);if(!next)throw new Error('Detail paket belum dapat dimuat.');if(nav!==navigationVersion||rev!==writeVersion()||writing())return;rememberDetail(next);acknowledgeRequest_(next);
+    try{const key=detailKey(id),next=detailPrefetchLoads.has(key)?await detailPrefetchLoads.get(key):await prefetchDetail(id);if(!next)throw new Error('Detail paket belum dapat dimuat.');if(nav!==navigationVersion||rev!==writeVersion()||writing())return;rememberDetail(next);setDetailUpdateGuide_(next,summary);acknowledgeRequest_(next);
       if($('#selModal')?.classList.contains('open')||userIsInteracting()){pendingDetail=next;pendingDetailVersion=rev;silentSync();return;}state.detail=withPokja(next);renderPreservingPosition();}
     catch(e){if(nav!==navigationVersion||rev!==writeVersion())return;if(!cached){state.view='requests';state.detail=null;render();}flash(apiErr(e),'error')}
   }

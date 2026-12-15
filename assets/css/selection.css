@@ -1692,3 +1692,14 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 .sel-stepper[data-status="BATAL"] .sel-step.active.rejected small,
 .sel-stepper[data-status="BATAL"] .sel-step.active.rejected b,
 .sel-stepper[data-status="BATAL"] .sel-step.active.rejected span{color:#a63f3f;}
+
+
+.sel-update-guide{border:1px solid #f0d8a2;background:#fffaf1}
+.sel-update-guide header{display:flex;align-items:flex-start;gap:10px}
+.sel-update-guide small{letter-spacing:.08em;color:#9b6b11;font-weight:800}
+.sel-update-guide h4{margin:3px 0 6px;color:#8f5b00}
+.sel-update-guide p{margin:0;color:#6b5b37}
+.sel-update-target{position:relative;border-color:#f1cd6f!important;box-shadow:0 0 0 3px rgba(241,205,111,.22)}
+.sel-update-target::after{content:'Bagian terbaru';position:absolute;top:10px;right:12px;background:#f9e6b2;color:#8f5b00;border:1px solid #efcf7b;border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;z-index:2}
+.sel-update-target-first{box-shadow:0 0 0 4px rgba(241,205,111,.3),0 10px 24px rgba(185,139,38,.12)}
+@media (max-width: 720px){.sel-update-target::after{position:static;display:inline-flex;margin:8px 0 0 auto}}
