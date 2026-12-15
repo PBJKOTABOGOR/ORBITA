@@ -84,7 +84,7 @@
     if(!detailUpdateGuide||String(detailUpdateGuide.requestId||'')!==String(r?.request_id||''))return '';
     const labels=(detailUpdateGuide.targets||[]).map(item=>item.label).filter(Boolean);
     const summary=labels.length?labels.join(' · '):'Bagian terbaru';
-    return `<section class="sel-card sel-update-guide" data-update-guide><header><div><small>ADA PEMBARUAN</small><h4>Bagian terbaru sudah ditandai</h4><p>${esc(summary)}. Cek bagian yang diberi sorotan kuning agar perubahan terbaru langsung terlihat.</p></div></header></section>`;
+    return `<section class="sel-card sel-update-guide" data-update-guide><header><div><small>ADA PEMBARUAN</small><h4>${esc(summary)}</h4></div></header></section>`;
   }
   function applyDetailUpdateGuide_(){
     if(state.view!=='detail')return;
