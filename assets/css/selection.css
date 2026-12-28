@@ -1703,3 +1703,10 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 .sel-update-target::after{content:'Bagian terbaru';position:absolute;top:10px;right:12px;background:#f9e6b2;color:#8f5b00;border:1px solid #efcf7b;border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;z-index:2}
 .sel-update-target-first{box-shadow:0 0 0 4px rgba(241,205,111,.3),0 10px 24px rgba(185,139,38,.12)}
 @media (max-width: 720px){.sel-update-target::after{position:static;display:inline-flex;margin:8px 0 0 auto}}
+
+/* v29.28 – Riwayat revisi Dokumen Persiapan tidak memerlukan API tambahan. */
+.sel-doc-old-versions{margin-top:6px;max-width:100%}
+.sel-doc-old-versions summary{cursor:pointer;font-size:12px;color:#23618a;font-weight:700;list-style-position:inside}
+.sel-doc-old-versions>div{padding:7px 0 2px 10px;display:flex;flex-direction:column;gap:6px}
+.sel-doc-old-versions a{font-size:12px;color:#185c8a;text-decoration:underline;overflow-wrap:anywhere}
+.sel-doc-locked-note{font-size:12px;color:#617487;padding:8px 10px;background:#f3f7fa;border-radius:8px;margin:8px 0 0}

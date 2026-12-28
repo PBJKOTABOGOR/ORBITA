@@ -44,41 +44,95 @@
     const timestamp=Date.parse(text);
     return Number.isFinite(timestamp)?timestamp:0;
   }
-  function detailGuideLatest_(items,pick){
-    let max=0;
-    (items||[]).forEach(item=>{const value=detailGuideTime_(pick(item));if(value>max)max=value;});
-    return max;
+  // Penanda pembaruan mengikuti aktivitas yang tersimpan, bukan updated_at
+  // permohonan secara umum. Update transaksi INAPROC tidak boleh dianggap
+  // sebagai perubahan Kaji Ulang atau Rekap Permohonan OPD.
+  function detailGuideSection_(key){
+    return {
+      ringkasan:'Ringkasan paket',penugasan:'Penugasan Pokja',undangan:'Undangan Kaji Ulang',
+      kaji:'Kaji Ulang',dokumen:'Dokumen Persiapan',rekap:'Rekap Permohonan OPD',
+      mini:'Mini Kompetisi',nego:'Negosiasi',inaproc:'Progres INAPROC'
+    }[key]||'';
+  }
+  function detailGuideDocSection_(docType){
+    const type=String(docType||'').toUpperCase();
+    if(type==='SURAT_PERINTAH_POKJA')return 'penugasan';
+    if(type==='SURAT_UNDANGAN_KAJI_ULANG')return 'undangan';
+    if(type==='BA_KAJI_ULANG')return 'kaji';
+    if(type.includes('NEGOSIASI')||type.startsWith('NEGO_'))return 'nego';
+    if(type.includes('MINI')||type.includes('KOMPETISI')||type.includes('EVALUASI_HARGA'))return 'mini';
+    return 'dokumen';
+  }
+  function detailGuideAuditSection_(item){
+    const action=String(item?.action||'').toUpperCase();
+    if(!action)return '';
+    if(action==='UPLOAD_DOCUMENT'){
+      let docType='';
+      try{docType=JSON.parse(String(item.detail_json||'{}')).docType||'';}catch(_){/* audit lama */}
+      return detailGuideDocSection_(docType);
+    }
+    if(action==='KIRIM_UNDANGAN_KAJI')return 'undangan';
+    if(action==='ASSIGN_POKJA'||action==='ADMIN_RETURN_POKJA')return 'penugasan';
+    if(action.startsWith('KAJI_ULANG_')||['START_REVIEW','SAVE_PACKAGE_REVIEW','SEND_REVISION','RESUBMIT_REVISION','RESUBMIT_KAJI_REVISION','COMPLETE_REVIEW'].includes(action))return 'kaji';
+    if(action==='SUBMIT_KAJI_DETAILS')return 'rekap';
+    if(action.startsWith('MINI_')||action==='ADMIN_CORRECT_COMPETITION')return 'mini';
+    if(action.startsWith('NEGO_'))return 'nego';
+    if(action.includes('INAPROC')||['ADMIN_SESUAIKAN_REALISASI','PPK_BATAL_PESANAN','ADMIN_BATAL_PESANAN'].includes(action))return 'inaproc';
+    if(['CREATE_REQUEST','REAPPLY_REQUEST','SAVE_DRAFT_REQUEST','COMPLETE_PRA_DPA','SUBMIT_REQUEST','ADMIN_EDIT_REQUEST_DATA','SUBMIT_KAJI_DETAILS'].includes(action))return 'rekap';
+    if(action==='ADMIN_UPDATE_RUP')return 'ringkasan';
+    if(action==='REJECT_REQUEST'||action.startsWith('STATUS_'))return 'ringkasan';
+    return '';
+  }
+  function detailGuideNoteSection_(item){
+    const phase=String(item?.phase||'').toUpperCase();
+    if(phase==='INAPROC')return 'inaproc';
+    if(phase==='DISPOSISI')return 'penugasan';
+    if(phase.includes('KAJI')||phase.includes('REVIU'))return 'kaji';
+    if(phase.includes('MINI'))return 'mini';
+    if(phase.includes('NEGO'))return 'nego';
+    if(phase.includes('DOKUMEN')||phase==='PERSIAPAN')return 'dokumen';
+    return '';
   }
   function detailGuideAreas_(detail){
-    const r=detail?.request||{},docs=Array.isArray(detail?.docs)?detail.docs:[],audit=Array.isArray(detail?.audit)?detail.audit:[],notes=Array.isArray(detail?.notes)?detail.notes:[];
-    const docTime=type=>detailGuideLatest_(docs.filter(d=>String(d.doc_type||'')===String(type)),d=>d.uploaded_at||d.created_at);
-    const prepDocTypes=new Set((detail?.docConfig||[]).map(x=>String(x.doc_type||'')));
-    ['SURAT_PERINTAH_POKJA','BA_KAJI_ULANG','SURAT_UNDANGAN_KAJI_ULANG'].forEach(type=>prepDocTypes.delete(type));
-    const prepDocTime=detailGuideLatest_(docs.filter(d=>prepDocTypes.has(String(d.doc_type||''))),d=>d.uploaded_at||d.created_at);
-    const auditTime=list=>detailGuideLatest_(audit.filter(a=>list.includes(String(a.action||''))),a=>a.created_at);
-    const noteTime=detailGuideLatest_(notes,n=>n.created_at);
-    const areas=[
-      {key:'ringkasan',label:'Ringkasan paket',time:detailGuideTime_(r.updated_at||r.created_at)},
-      {key:'penugasan',label:'Penugasan Pokja',time:Math.max(docTime('SURAT_PERINTAH_POKJA'),detailGuideTime_(r.sop_started_at||r.assigned_at))},
-      {key:'undangan',label:'Undangan Kaji Ulang',time:Math.max(docTime('SURAT_UNDANGAN_KAJI_ULANG'),auditTime(['KIRIM_UNDANGAN_KAJI']))},
-      {key:'kaji',label:'Kaji Ulang',time:Math.max(docTime('BA_KAJI_ULANG'),auditTime(['KAJI_ULANG_LANJUT','KAJI_ULANG_PERBAIKAN','RESUBMIT_KAJI_REVISION','SUBMIT_KAJI_DETAILS']),detailGuideTime_(r.kaji_ulang_date),noteTime)},
-      {key:'dokumen',label:'Dokumen Persiapan',time:prepDocTime},
-      {key:'rekap',label:'Rekap Permohonan OPD',time:Math.max(noteTime,detailGuideTime_(r.updated_at||r.created_at))},
-      {key:'mini',label:'Mini Kompetisi',time:auditTime(['MINI_TAYANG','MINI_PERUBAHAN','MINI_BATAL','MINI_GAGAL','MINI_EVALUASI','MINI_HANDOVER'])},
-      {key:'nego',label:'Negosiasi',time:auditTime(['NEGO_MULAI','NEGO_HASIL','NEGO_HANDOVER','NEGO_BATAL'])},
-      {key:'inaproc',label:'Progres INAPROC',time:auditTime(['START_INAPROC','COMPLETE_REQUEST','PPK_BATAL_PESANAN','ADMIN_BATAL_PESANAN'])}
-    ].filter(area=>area.time>0);
-    const specific=areas.filter(area=>area.key!=='ringkasan');
-    const latest=Math.max(...(specific.length?specific:areas).map(area=>area.time),0);
-    const cutoff=latest?latest-(5*60*1000):0;
-    const hits=(specific.length?specific:areas)
-      .filter(area=>!cutoff||area.time>=cutoff)
-      .sort((a,b)=>b.time-a.time||a.label.localeCompare(b.label,'id-ID'));
-    return (hits.length?hits:[{key:'ringkasan',label:'Ringkasan paket',time:detailGuideTime_(r.updated_at||r.created_at)||Date.now()}]).slice(0,3);
+    const r=detail?.request||{},events=[];
+    const add=(key,time)=>{
+      const label=detailGuideSection_(key),at=detailGuideTime_(time);
+      if(key&&label&&at>0)events.push({key,label,time:at});
+    };
+    // Semua sumber sudah ikut respons requestDetail: tanpa API tambahan.
+    (detail?.audit||[]).forEach(item=>add(detailGuideAuditSection_(item),item.created_at));
+    (detail?.docs||[]).forEach(item=>add(detailGuideDocSection_(item.doc_type),item.uploaded_at||item.created_at));
+    (detail?.notes||[]).forEach(item=>add(detailGuideNoteSection_(item),item.created_at));
+    // Fallback hanya jika tidak ada aktivitas yang bisa dikaitkan ke bagian tertentu.
+    // Khusus paket dengan progres transaksi, jangan salah arah ke Kaji Ulang.
+    if(!events.length){
+      const progress=detail?.inaproc||r.inaproc_progress;
+      if(progress&&Number(progress.count)>0)add('inaproc',r.updated_at||r.created_at);
+      else add('ringkasan',r.updated_at||r.created_at);
+    }
+    if(!events.length)return [{key:'ringkasan',label:'Ringkasan paket',time:Date.now()}];
+    const newest=Math.max(...events.map(e=>e.time));
+    // Satu aksi sering menghasilkan audit dan catatan berjarak beberapa milidetik.
+    // Jangan ikut menyorot tahapan lama hanya karena terjadi pada hari yang sama.
+    const recent=events.filter(e=>newest-e.time<=2000).sort((a,b)=>b.time-a.time);
+    const seen=new Set(),targets=[];
+    recent.forEach(item=>{if(!seen.has(item.key)&&targets.length<3){seen.add(item.key);targets.push(item);}});
+    return targets;
   }
   function setDetailUpdateGuide_(detail,summary){
     if(String(summary?.attention||'')!=='UPDATE'||String(detail?.request?.request_id||'')!==String(summary?.request_id||'')){detailUpdateGuide=null;return;}
     detailUpdateGuide={requestId:String(summary.request_id||''),targets:detailGuideAreas_(detail),scrolled:false};
+  }
+  function markDetailInaprocUpdate_(requestId){
+    // Digunakan ketika Admin menyimpan pilihan transaksi pada detail yang sedang terbuka.
+    if(!requestId)return;
+    detailUpdateGuide={requestId:String(requestId),targets:[{key:'inaproc',label:'Progres INAPROC',time:Date.now()}],scrolled:false};
+  }
+  function detailInaprocFingerprint_(detail){
+    const p=detail?.inaproc;
+    if(!p)return '';
+    return JSON.stringify({state:p.state||'',version:p.version||'',count:Number(p.count)||0,completed:Number(p.completed)||0,total:p.total||0,
+      transactions:(p.transactions||[]).map(t=>[t.transaction_key||t.identifier||t.rup_name||'',t.order_date||'',t.status||'',t.shipment_status||'',t.total||0,t.source_available!==false])});
   }
   function detailUpdateNoticeHtml(r){
     if(!detailUpdateGuide||String(detailUpdateGuide.requestId||'')!==String(r?.request_id||''))return '';
@@ -867,7 +921,10 @@
   }
   function currentDoc(detail,type){return (detail.docs||[]).filter(d=>d.doc_type===type&&String(d.is_current).toLowerCase()!=='false').sort((a,b)=>Number(b.version)-Number(a.version))[0]||null}
   function currentReview(detail,doc){if(!doc)return null;const round=Number(detail.request.current_round)||1;return (detail.reviews||[]).find(x=>Number(x.round)===round&&x.doc_id===doc.doc_id)||null}
-  function canUpload(r){return state.me?.role==='PPK'&&['DRAFT','PERLU_KELENGKAPAN','PERLU_PERBAIKAN_PPK'].includes(r.status)}
+  function canUpload(r){return state.me?.role==='PPK'&&[
+    'DRAFT','PERLU_KELENGKAPAN','DIAJUKAN','MENUNGGU_DISPOSISI',
+    'DITUGASKAN_POKJA','REVIU_POKJA','REVIU_ULANG','PERLU_PERBAIKAN_PPK'
+  ].includes(String(r?.status||''))}
   function canReview(r){return ['POKJA','ADMIN'].includes(state.me?.role)&&['REVIU_POKJA','REVIU_ULANG'].includes(r.status)}
 
   function reviewPanelHtml(d){
@@ -896,8 +953,23 @@
     if(d.loading)return '<section class="sel-card"><p class="sel-detail-updating">Memuat dokumen…</p></section>';
     const upload=canUpload(d.request),review=canReview(d.request)&&!isKajiRequest(d.request),cur=stepIndex(d.request);
     const fields=(d.docConfig||[]).filter(c=>c.doc_type!=='SURAT_PERINTAH_POKJA'&&c.doc_type!=='BA_KAJI_ULANG'&&((isKajiRequest(d.request)||Boolean(d.request.ppk_email&&Number(d.request.hps_alokasi)>0))||!['SK_PPK','DPA_ANGGARAN','SCREENSHOT_RUP'].includes(c.doc_type)));
-    const files=fields.map(c=>{const doc=currentDoc(d,c.doc_type),up=docUploadState(d.request.request_id,c.doc_type),replaceOnly=['DRAFT','PERLU_KELENGKAPAN'].includes(String(d.request.status||''));const text=up?.active?(up.text||`Mengunggah ${Math.max(1,Number(up.progress)||1)}%`):up?.failed?'Upload ulang':doc?(replaceOnly?'Upload ulang':'Unggah revisi'):'Unggah';const cls=`sel-upload${up?.active?' uploading':''}${up?.failed?' upload-failed':''}`,style=up?.active?` style="--upload-progress:${Math.max(1,Math.min(100,Math.round(Number(up.progress)||1)))}%"`:'';return `<article class="sel-doc"><div class="sel-doc-title"><b>${esc(c.label)} ${d.request.status!=='PERLU_PERBAIKAN_PPK'&&String(c.required).toLowerCase()!=='false'?'<sup>*</sup>':''}</b><span>${doc?`${esc(doc.file_name)} · v${doc.version} · ${dateOnly(doc.uploaded_at)}`:'Belum diunggah'}</span></div><div class="sel-doc-version">${doc?`<a href="${esc(doc.drive_url)}" target="_blank" rel="noopener">Buka dokumen ↗</a>`:'—'}</div><div class="sel-doc-actions">${upload?`<label class="${cls}"${style}>${esc(text)}<input type="file" data-doc-upload="${esc(c.doc_type)}" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" ${up?.active?'disabled':''}></label>`:''}</div></article>`}).join('');
-    return `${foldCard('Dokumen Persiapan',`${fields.length} dokumen`,`<div class="sel-docs">${files}</div>`,{open:cur<=3||upload||d.request.status==='PERLU_PERBAIKAN_PPK',attrs:'data-update-area="dokumen"'})}${review||isKajiRequest(d.request)?'':reviewPanelHtml(d)}`;
+    const files=fields.map(c=>{
+      const doc=currentDoc(d,c.doc_type),up=docUploadState(d.request.request_id,c.doc_type);
+      const oldVersions=(d.docs||[]).filter(x=>x.doc_type===c.doc_type&&String(x.is_current).toLowerCase()==='false'&&x.drive_url)
+        .sort((a,b)=>Number(b.version||0)-Number(a.version||0)||new Date(b.uploaded_at||0)-new Date(a.uploaded_at||0));
+      const version=Number(doc?.version)||1;
+      const revisionLabel=doc?(version>1?`Revisi ${version-1} · Versi ${version}`:'Versi 1'):'';
+      const text=up?.active?(up.text||`Mengunggah ${Math.max(1,Number(up.progress)||1)}%`):up?.failed?'Upload ulang':doc?'Unggah revisi':'Unggah';
+      const cls=`sel-upload${up?.active?' uploading':''}${up?.failed?' upload-failed':''}`;
+      const style=up?.active?` style="--upload-progress:${Math.max(1,Math.min(100,Math.round(Number(up.progress)||1)))}%"`:'';
+      const history=oldVersions.length?`<details class="sel-doc-old-versions"><summary>Riwayat revisi (${oldVersions.length})</summary><div>${oldVersions.map(x=>{
+        const v=Math.max(1,Number(x.version)||1),rev=v>1?`Revisi ${v-1}`:'Dokumen awal';
+        return `<a href="${esc(x.drive_url)}" target="_blank" rel="noopener noreferrer">${esc(rev)} · v${v} · ${esc(dateOnly(x.uploaded_at))} ↗</a>`;
+      }).join('')}</div></details>`:'';
+      return `<article class="sel-doc"><div class="sel-doc-title"><b>${esc(c.label)} ${d.request.status!=='PERLU_PERBAIKAN_PPK'&&String(c.required).toLowerCase()!=='false'?'<sup>*</sup>':''}</b><span>${doc?`${esc(doc.file_name)} · ${esc(revisionLabel)} · ${dateOnly(doc.uploaded_at)}`:'Belum diunggah'}</span>${history}</div><div class="sel-doc-version">${doc?`<a href="${esc(doc.drive_url)}" target="_blank" rel="noopener noreferrer">Buka dokumen ↗</a>`:'—'}</div><div class="sel-doc-actions">${upload?`<label class="${cls}"${style}>${esc(text)}<input type="file" data-doc-upload="${esc(c.doc_type)}" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" ${up?.active?'disabled':''}></label>`:''}</div></article>`;
+    }).join('');
+    const notice=state.me?.role==='PPK'&&!upload?'<p class="sel-doc-locked-note">Dokumen Persiapan tidak dapat diubah setelah hasil Kaji Ulang dinyatakan Sesuai oleh Pokja.</p>':'';
+    return `${foldCard('Dokumen Persiapan',`${fields.length} dokumen`,`<div class="sel-docs">${files}</div>${notice}`,{open:cur<=3||upload||d.request.status==='PERLU_PERBAIKAN_PPK',attrs:'data-update-area="dokumen"'})}${review||isKajiRequest(d.request)?'':reviewPanelHtml(d)}`;
   }
 
   function documentHistoryHtml(d){
@@ -1525,6 +1597,11 @@
     if(nav!==navigationVersion||state.view!=='detail'||id!==state.detail?.request?.request_id||rev!==writeVersion()||writing()||fetchVersion!==detailFetchVersion)return;
     if(background&&!canBackgroundRender())return;
     if($('#selModal')?.classList.contains('open')){silentSync();return;}
+    // Refresh data INAPROC yang berubah harus menggeser penanda dari tahap lama.
+    // Tidak ada request baru: hanya membandingkan detail sebelum dan sesudah fetch.
+    if(detailInaprocFingerprint_(state.detail)!==detailInaprocFingerprint_(r.data)&&r.data?.inaproc){
+      if(detailUpdateGuide?.requestId===String(id))markDetailInaprocUpdate_(id);
+    }
     pendingDetail=null;state.detail=withPokja(r.data);rememberDetail(state.detail);renderPreservingPosition();
   }
 
@@ -2623,6 +2700,7 @@
         await API().call('adminAssignInaprocTransactions',{requestId:id,expectedUpdatedAt:data.updatedAt,selectedKeys,reason,confirmed,resetToHps,adjustedAmount},{timeoutMs:45000});
         $('#selModal')?.classList.remove('open');
         clearCachedDetail(id);detailPrefetchLoads.delete(detailKey(id));pendingDetail=null;clearBootCache();
+        markDetailInaprocUpdate_(id);
         await saving.success('Pilihan transaksi disimpan.');
         await refreshDetail();
         silentSync(100);flash('Transaksi INAPROC berhasil ditetapkan.');
@@ -2658,7 +2736,7 @@
         const r=await uploadDocumentFast(f,requestId,docType,null);const raw=r.data||{},audit=raw._audit||null,doc={...raw};delete doc._audit;
         clearDocUploadState(requestId,docType);
         if(nav!==navigationVersion||state.detail?.request?.request_id!==requestId){silentSync(80);return;}(state.detail.docs||[]).forEach(x=>{if(x.doc_type===doc.doc_type)x.is_current=false});state.detail.docs=[...(state.detail.docs||[]),doc];addLocalAudit(audit);rememberDetail(state.detail);renderPreservingPosition();flash('Dokumen berhasil diunggah.');silentSync(80);
-      }catch(e){updateDocUploadState(requestId,docType,{active:false,failed:true,progress:null,text:'Upload ulang'});if(nav===navigationVersion)flash('Upload belum selesai. Pilih Upload ulang untuk mencoba lagi.','error')}
+      }catch(e){updateDocUploadState(requestId,docType,{active:false,failed:true,progress:null,text:'Upload ulang'});if(nav===navigationVersion)flash(apiErr(e)||'Upload belum selesai. Pilih Upload ulang untuk mencoba lagi.','error');if(/dikunci|tidak dapat diubah/i.test(apiErr(e)))refreshDetail().catch(()=>{});}
       finally{inp.disabled=false;inp.value='';}
     }));
     bindMiniActions();
