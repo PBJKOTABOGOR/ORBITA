@@ -1710,3 +1710,23 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 .sel-doc-old-versions>div{padding:7px 0 2px 10px;display:flex;flex-direction:column;gap:6px}
 .sel-doc-old-versions a{font-size:12px;color:#185c8a;text-decoration:underline;overflow-wrap:anywhere}
 .sel-doc-locked-note{font-size:12px;color:#617487;padding:8px 10px;background:#f3f7fa;border-radius:8px;margin:8px 0 0}
+
+/* v29.30 - Tindak lanjut pembatalan item Mini Kompetisi. */
+.sel-mini-cancel-detail{border:1px solid #d7e5ed}
+.sel-mini-cancel-detail header h4{margin:3px 0}
+.sel-mini-cancel-options,.sel-mini-followup-form{display:grid;gap:12px;margin:12px 0}
+.sel-mini-cancel-options [hidden],.sel-mini-followup-form [hidden],.sel-mini-cancel-detail [hidden]{display:none!important}
+.sel-mini-cancel-options textarea,.sel-mini-followup-form textarea{min-height:76px}
+.sel-mini-cancel-summary{padding:12px 14px;border:1px solid #e4ebf0;border-radius:12px;background:rgba(246,249,252,.8)}
+.sel-mini-cancel-summary p{margin:6px 0 12px;line-height:1.55}
+.sel-mini-cancel-money{display:flex;gap:12px 20px;flex-wrap:wrap;margin-bottom:10px;font-size:.9rem}
+.sel-mini-cancel-lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:10px}
+.sel-mini-cancel-lists small{font-weight:750;color:#627687}
+.sel-mini-cancel-lists ul{padding-left:20px;margin:5px 0 0}
+.sel-mini-cancel-lists li{margin-bottom:5px;line-height:1.5}
+.sel-mini-cancel-detail a{color:#077caa;text-decoration:underline;text-underline-offset:3px}
+.sel-mini-followup-form{padding:14px;border:1px solid #e2ebf1;border-radius:12px}
+.sel-mini-followup-form .sel-mini-buttons{justify-content:flex-start}
+.sel-mini-cancel-confirm{display:flex;align-items:flex-start;gap:8px;line-height:1.45;font-size:.9rem}
+.sel-mini-cancel-confirm input{margin-top:3px;flex-shrink:0}
+@media(max-width:650px){.sel-mini-cancel-money{flex-direction:column;gap:6px}.sel-mini-cancel-options,.sel-mini-followup-form{gap:10px}}
