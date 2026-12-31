@@ -1730,3 +1730,17 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 .sel-mini-cancel-confirm{display:flex;align-items:flex-start;gap:8px;line-height:1.45;font-size:.9rem}
 .sel-mini-cancel-confirm input{margin-top:3px;flex-shrink:0}
 @media(max-width:650px){.sel-mini-cancel-money{flex-direction:column;gap:6px}.sel-mini-cancel-options,.sel-mini-followup-form{gap:10px}}
+
+/* v29.31: pemantauan mini kompetisi, memakai data Admin yang sudah dimuat. */
+.sel-admin-mini-filters{display:grid;grid-template-columns:minmax(125px,170px) minmax(220px,1fr) minmax(140px,190px);gap:12px;margin:12px 0 16px;align-items:end}
+.sel-admin-mini-filters label{display:grid;gap:6px;font-size:11px;font-weight:750;color:#687e89}
+.sel-admin-mini-filters input,.sel-admin-mini-filters select{width:100%;min-width:0;border:1px solid #d8e5eb;border-radius:10px;padding:10px 12px;background:#fff;color:#123047;font-size:13px}
+.sel-admin-mini-table-wrap{overflow-x:auto}
+.sel-admin-mini-table{width:100%;border-collapse:collapse;white-space:normal;font-size:12px;text-align:left}
+.sel-admin-mini-table th{background:#eff5f8;color:#456273;font-weight:800;padding:12px 10px}
+.sel-admin-mini-table td{padding:11px 10px;border-bottom:1px solid #ebf1f4;vertical-align:middle}
+.sel-admin-mini-table td:first-child{min-width:230px}.sel-admin-mini-table td:first-child b{display:block;font-size:12px;color:#17354a}.sel-admin-mini-table td:first-child small{display:block;margin-top:5px;color:#6d8291}
+.sel-mini-monitor-status{display:inline-flex;border-radius:12px;padding:5px 9px;background:#ecf5fa;color:#156080;font-size:11px;font-weight:750;white-space:nowrap}
+.sel-admin-mini-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;font-size:12px;color:#668092}
+.sel-admin-mini-table tr[hidden]{display:none}.sel-mini-monitor-empty{padding:18px;text-align:center;color:#78909d}
+@media(max-width:760px){.sel-admin-mini-filters{grid-template-columns:1fr}.sel-admin-mini-table{min-width:720px}}
