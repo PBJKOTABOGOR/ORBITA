@@ -1749,3 +1749,10 @@ html.sel-process-lock,html.sel-process-lock body{overflow:hidden!important}
 .sel-mini-cancel-amounts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:10px 0}
 .sel-mini-cancel-amounts .sel-mini-hps-amount{font-variant-numeric:tabular-nums;font-weight:650}
 @media(max-width:760px){.sel-mini-cancel-amounts{grid-template-columns:1fr}}
+
+/* v29.33: tindakan PPK dari kartu daftar, tetap menggunakan alur detail. */
+.sel-request-mini-followup-actions{display:flex;justify-content:flex-end;align-items:center;padding:0 14px 11px;background:#fff}
+.sel-request-mini-followup-btn{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:7px 13px;border:1px solid #0b80b5;border-radius:9px;background:#0a87b6;color:#fff;font-family:inherit;font-size:10.5px;font-weight:800;line-height:1.1;cursor:pointer}
+.sel-request-mini-followup-btn:hover{background:#086f9a;border-color:#086f9a}
+.sel-request-mini-followup-btn:focus-visible{outline:2px solid #087fb0;outline-offset:3px}
+@media(max-width:760px){.sel-request-mini-followup-actions{padding:0 10px 9px}.sel-request-mini-followup-btn{min-height:32px;font-size:10px}}

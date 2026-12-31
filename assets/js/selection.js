@@ -765,7 +765,10 @@
   function titleUsedByMe(title){const key=titleKey(title);return !!key&&state.me?.role==='PPK'&&state.requests.some(r=>Number(r.year||2026)===Number(state.createYear||effectiveRequestYear())&&titleKey(r.judul_permohonan||r.nama_paket)===key); }
   // Cukup periksa daftar yang sudah ada; backend tetap memvalidasi pengajuan ulang.
   function requestAlreadyReapplied_(id){return state.requests.some(r=>String(r.previous_request_id||'')===String(id||''));}
-  function requestRow(r,ctx={}){const label=requestCodeLabel(r,ctx),canDeleteDraft=state.me?.role==='PPK'&&!r.pra_dpa&&['DRAFT','PERLU_KELENGKAPAN'].includes(String(r.status||'')),canReapply=state.me?.role==='PPK'&&String(r.ppk_user_id||'')===String(state.me.user_id||'')&&(r.status==='DITOLAK_KEPALA'||(r.status==='BATAL'&&Boolean(r.order_cancelled_at))),alreadyReapplied=canReapply&&requestAlreadyReapplied_(r.request_id);return `<article class="sel-request-card" data-attention="${r.attention?'unread':''}" data-status="${esc(r.status)}"><button type="button" class="sel-request" data-request-id="${esc(r.request_id)}"><div class="sel-request-code"><i class="sel-ta-badge ta-${esc(r.year||2026)}">TA ${esc(r.year||2026)}</i><small>${esc(label)}</small><code>${esc(r.request_id)}</code></div><div class="sel-request-copy"><b>${esc(requestTitle(r))}${r.attention?`<span class="sel-unread-pill" aria-label="${r.attention==='BARU'?'Permohonan baru belum dibaca':'Ada pembaruan belum dibaca'}">${r.attention==='BARU'?'Baru':'Ada pembaruan'}</span>`:''}</b><span class="sel-process-label ${requestSelectionProcess(r)==='NEGOSIASI'?'negotiation':requestSelectionProcess(r)==='PERSIAPAN'?'preparation':'competition'}">${esc(requestProcessLabel(r))}</span>${state.me?.role==='POKJA'&&r.assigned_pokja_id?`<span class="sel-request-pokja-label">${esc(namaPokjaRingkas2915_(r.assigned_pokja_id)||('Pokja '+String(r.assigned_pokja_id).slice(-6)))}</span>`:''}<span class="sel-request-year-line"><span>RUP ${esc(r.kode_rup)} · ${esc(r.metode_epurchasing||r.metode_pengadaan||'')}</span>${r.pra_dpa?'<i class="sel-pra-dpa-tag">Paket Manual</i>':''}</span></div><div class="sel-request-opd"><b>${esc(r.opd||'—')}</b><span>${esc(requestSubmissionLabel(r))}</span></div><div class="sel-money"><b>${fmtRp(r.pagu)}</b><span class="sel-money-hps">HPS: ${displayHps(r)>0?fmtRp(displayHps(r)):'—'}</span><span>${esc(r.jenis||'')}</span></div>${paketSelesaiTerbukti(r)?badge('SELESAI'):requestBadge(r)}</button>${canDeleteDraft?`<div class="sel-request-draft-actions"><button type="button" class="sel-request-delete-draft" data-delete-draft-request="${esc(r.request_id)}" aria-label="Hapus draft ${esc(r.request_id)}">Hapus Draft</button></div>`:''}${canReapply?`<div class="sel-request-reapply-actions">${alreadyReapplied?`<button type="button" class="sel-request-reapply-done" disabled>Sudah diajukan ulang</button>`:`<button type="button" class="sel-request-reapply-btn" data-reapply-list="${esc(r.request_id)}" aria-label="Ajukan ulang permohonan ${esc(r.request_id)}">Ajukan Ulang</button>`}</div>`:''}${requestPipeline(r)}</article>`}
+  function canMiniFollowupFromList2933_(r){
+    return state.me?.role==='PPK'&&String(r?.ppk_user_id||'')===String(state.me.user_id||'')&&r?.mini_followup_pending===true;
+  }
+  function requestRow(r,ctx={}){const label=requestCodeLabel(r,ctx),canDeleteDraft=state.me?.role==='PPK'&&!r.pra_dpa&&['DRAFT','PERLU_KELENGKAPAN'].includes(String(r.status||'')),canReapply=state.me?.role==='PPK'&&String(r.ppk_user_id||'')===String(state.me.user_id||'')&&(r.status==='DITOLAK_KEPALA'||(r.status==='BATAL'&&Boolean(r.order_cancelled_at))),alreadyReapplied=canReapply&&requestAlreadyReapplied_(r.request_id),canMiniFollowup=canMiniFollowupFromList2933_(r);return `<article class="sel-request-card" data-attention="${r.attention?'unread':''}" data-status="${esc(r.status)}"><button type="button" class="sel-request" data-request-id="${esc(r.request_id)}"><div class="sel-request-code"><i class="sel-ta-badge ta-${esc(r.year||2026)}">TA ${esc(r.year||2026)}</i><small>${esc(label)}</small><code>${esc(r.request_id)}</code></div><div class="sel-request-copy"><b>${esc(requestTitle(r))}${r.attention?`<span class="sel-unread-pill" aria-label="${r.attention==='BARU'?'Permohonan baru belum dibaca':'Ada pembaruan belum dibaca'}">${r.attention==='BARU'?'Baru':'Ada pembaruan'}</span>`:''}</b><span class="sel-process-label ${requestSelectionProcess(r)==='NEGOSIASI'?'negotiation':requestSelectionProcess(r)==='PERSIAPAN'?'preparation':'competition'}">${esc(requestProcessLabel(r))}</span>${state.me?.role==='POKJA'&&r.assigned_pokja_id?`<span class="sel-request-pokja-label">${esc(namaPokjaRingkas2915_(r.assigned_pokja_id)||('Pokja '+String(r.assigned_pokja_id).slice(-6)))}</span>`:''}<span class="sel-request-year-line"><span>RUP ${esc(r.kode_rup)} · ${esc(r.metode_epurchasing||r.metode_pengadaan||'')}</span>${r.pra_dpa?'<i class="sel-pra-dpa-tag">Paket Manual</i>':''}</span></div><div class="sel-request-opd"><b>${esc(r.opd||'—')}</b><span>${esc(requestSubmissionLabel(r))}</span></div><div class="sel-money"><b>${fmtRp(r.pagu)}</b><span class="sel-money-hps">HPS: ${displayHps(r)>0?fmtRp(displayHps(r)):'—'}</span><span>${esc(r.jenis||'')}</span></div>${paketSelesaiTerbukti(r)?badge('SELESAI'):requestBadge(r)}</button>${canDeleteDraft?`<div class="sel-request-draft-actions"><button type="button" class="sel-request-delete-draft" data-delete-draft-request="${esc(r.request_id)}" aria-label="Hapus draft ${esc(r.request_id)}">Hapus Draft</button></div>`:''}${canReapply?`<div class="sel-request-reapply-actions">${alreadyReapplied?`<button type="button" class="sel-request-reapply-done" disabled>Sudah diajukan ulang</button>`:`<button type="button" class="sel-request-reapply-btn" data-reapply-list="${esc(r.request_id)}" aria-label="Ajukan ulang permohonan ${esc(r.request_id)}">Ajukan Ulang</button>`}</div>`:''}${canMiniFollowup?`<div class="sel-request-mini-followup-actions"><button type="button" class="sel-request-mini-followup-btn" data-mini-followup-list="${esc(r.request_id)}" aria-label="Tentukan tindak lanjut permohonan ${esc(r.request_id)}">Tentukan Tindak Lanjut</button></div>`:''}${requestPipeline(r)}</article>`}
   function requestGroupHtml(group){
     const latest=group[0]||{},multi=group.length>1;
     const key=String((latest.year||2026)+'_'+(latest.kode_rup||latest.request_id||'group')).replace(/[^A-Za-z0-9_-]/g,'_');
@@ -1608,6 +1611,14 @@
       if(writing()||state.busy)return;
       openCreate(String(summary.kode_rup||''),id);
     }));
+    // v29.33: aksi cepat PPK menuju form tindak lanjut yang sama di detail.
+    // Tidak memanggil endpoint baru: memakai openDetail/prefetch yang sudah ada.
+    $$('[data-mini-followup-list]').forEach(btn=>btn.addEventListener('click',e=>{
+      e.preventDefault();e.stopPropagation();
+      const id=String(btn.dataset.miniFollowupList||''),summary=requestSummary(id);
+      if(!summary||!canMiniFollowupFromList2933_(summary)||writing()||state.busy)return;
+      openDetail(id,null,{focusMiniFollowup:true});
+    }));
     $$('[data-delete-draft-request]').forEach(btn=>btn.addEventListener('click',async e=>{
       e.preventDefault();e.stopPropagation();
       const id=String(btn.dataset.deleteDraftRequest||''),summary=requestSummary(id);
@@ -1665,13 +1676,27 @@
       if(state.me?.user_id===userId)flash('Status dibaca belum tersimpan. Coba buka kembali paket ini.','error');
     });
   }
-  async function openDetail(id,step=null,{push=true}={}){
+  async function openDetail(id,step=null,{push=true,focusMiniFollowup=false}={}){
     const nav=++navigationVersion,rev=writeVersion();inspectedStep=step;assignmentOpen=false;pendingDetail=null;
     const summary=state.requests.find(x=>x.request_id===id),cached=cachedDetail(id);
+    if(focusMiniFollowup){const prev=miniFollowupDraft2930.get(id)||{};miniFollowupDraft2930.set(id,{...prev,open:true});}
     if(String(summary?.attention||'')!=='UPDATE')detailUpdateGuide=null;
     state.view='detail';state.create=null;if(push)createRoute('permohonan/detail/'+encodeURIComponent(id));state.detail=cached?withPokja(cached):{request:summary||{request_id:id},docs:[],reviews:[],notes:[],audit:[],docConfig:[],pokja:state.dashboard?.pokja||[],loading:true};render();
     try{const key=detailKey(id),next=detailPrefetchLoads.has(key)?await detailPrefetchLoads.get(key):await prefetchDetail(id);if(!next)throw new Error('Detail paket belum dapat dimuat.');if(nav!==navigationVersion||rev!==writeVersion()||writing())return;rememberDetail(next);setDetailUpdateGuide_(next,summary);acknowledgeRequest_(next);
-      if($('#selModal')?.classList.contains('open')||userIsInteracting()){pendingDetail=next;pendingDetailVersion=rev;silentSync();return;}state.detail=withPokja(next);renderPreservingPosition();}
+      if($('#selModal')?.classList.contains('open')||userIsInteracting()){pendingDetail=next;pendingDetailVersion=rev;silentSync();return;}
+      if(focusMiniFollowup&&(next.mini_cancellation?.state!=='MENUNGGU_PPK'||next.mini_cancellation?.is_child===true)){
+        miniFollowupDraft2930.delete(id);
+        state.requests=state.requests.map(r=>String(r.request_id)===String(id)?{...r,mini_followup_pending:false}:r);
+        flash('Tindak lanjut paket ini sudah berubah. Periksa status terbaru.','error');
+      }
+      state.detail=withPokja(next);renderPreservingPosition();
+      if(focusMiniFollowup&&next.mini_cancellation?.state==='MENUNGGU_PPK'&&next.mini_cancellation?.is_child!==true){
+        setTimeout(()=>{if(nav!==navigationVersion||state.view!=='detail'||String(state.detail?.request?.request_id)!==String(id))return;
+          const section=$('.sel-mini-cancel-detail');section?.scrollIntoView?.({behavior:'smooth',block:'center'});
+          $('[data-mini-followup-toggle]',section)?.focus?.({preventScroll:true});
+        },60);
+      }
+    }
     catch(e){if(nav!==navigationVersion||rev!==writeVersion())return;if(!cached){state.view='requests';state.detail=null;render();}flash(apiErr(e),'error')}
   }
   async function refreshDetail(background=false){
